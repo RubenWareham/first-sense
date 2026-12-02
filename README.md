@@ -42,6 +42,8 @@ underlying frameworks.
 | Model / method | Current workflow |
 | --- | --- |
 | YOLO11 n/s/m/l/x | Supervised object detection and local-checkpoint fine-tuning |
+| YOLOv8n, YOLOv10n, YOLO12n, YOLO26n, YOLO-NAS-S, RT-DETR-L | [Supervised object detection](WForge/docs/DETECTORS.md) |
+| DINO-DETR R50, DINOv2 ViT-S/14 + DETR, EfficientDet D0, ViTDet-B | [Supervised object detection](WForge/docs/DETECTORS.md) |
 | YOLO11-pose n/s/m/l/x | Supervised 2D human pose with COCO-17, Halpe-26, or a custom skeleton |
 | RTMPose t/s/m/l/x | Supervised top-down 2D pose with COCO-17 or Halpe-26 |
 | RTMDet tiny/s/m/l/x | Supervised object detection |

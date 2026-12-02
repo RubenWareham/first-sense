@@ -1,0 +1,16 @@
+schema_version: 1
+model: ultralytics/yolo12n
+task: detect
+profile: smoke
+description: One supervised yolo12n epoch from random initialization.
+upstream:
+  repository: https://github.com/ultralytics/ultralytics
+  version: "8.4.6"
+  license: AGPL-3.0
+  reference: ultralytics/cfg/models/12/yolo12.yaml
+training:
+  epochs: 1
+  imgsz: 64
+  batch: 2
+  backend_options:
+    mosaic: 0.0

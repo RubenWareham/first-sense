@@ -5,6 +5,8 @@ WVision integrates optional upstream packages without copying their model/traini
 | Component | Initial version | License source |
 | --- | --- | --- |
 | Ultralytics | 8.3.4 | [Release license](https://github.com/ultralytics/ultralytics/blob/v8.3.4/LICENSE), AGPL-3.0; enterprise licensing is also offered upstream |
+| Ultralytics modern detector environment | 8.4.6 | [Release license](https://github.com/ultralytics/ultralytics/blob/v8.4.6/LICENSE), AGPL-3.0 |
+| SuperGradients | 3.7.1 | [Source license](https://github.com/Deci-AI/super-gradients/blob/master/LICENSE.md) and [YOLO-NAS weight terms](https://github.com/Deci-AI/super-gradients/blob/master/YOLONAS.md) |
 | PyTorch | 2.4.1 | [Release license](https://github.com/pytorch/pytorch/blob/v2.4.1/LICENSE) |
 | torchvision | 0.19.1 | [Release license](https://github.com/pytorch/vision/blob/v0.19.1/LICENSE) |
 | MMDetection | 3.3.0 | [Release license](https://github.com/open-mmlab/mmdetection/blob/v3.3.0/LICENSE), Apache-2.0 |

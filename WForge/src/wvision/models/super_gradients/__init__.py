@@ -1,0 +1,1 @@
+"""Isolated SuperGradients model integrations."""

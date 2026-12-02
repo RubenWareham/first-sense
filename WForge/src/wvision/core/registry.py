@@ -44,6 +44,35 @@ _MODELS: tuple[tuple[ModelSpec, str | None], ...] = (
     *(
         (
             ModelSpec(
+                f"ultralytics/{name}",
+                "ultralytics",
+                "detect",
+                _vision_capabilities(("supervised",)),
+                "Supervised detection from random initialization on CPU",
+            ),
+            f"wvision.models.ultralytics.{family}.adapter:create_adapter",
+        )
+        for name, family in (
+            ("yolov8n", "yolov8"),
+            ("yolov10n", "yolov10"),
+            ("yolo12n", "yolo12"),
+            ("yolo26n", "yolo26"),
+            ("rtdetr-l", "rtdetr"),
+        )
+    ),
+    (
+        ModelSpec(
+            "super-gradients/yolo-nas-s",
+            "super-gradients",
+            "detect",
+            _vision_capabilities(("supervised",)),
+            "YOLO-NAS-S supervised detection from random initialization",
+        ),
+        "wvision.models.super_gradients.yolo_nas.adapter:create_adapter",
+    ),
+    *(
+        (
+            ModelSpec(
                 f"ultralytics/yolo11{size}-pose",
                 "ultralytics",
                 "pose",
@@ -64,7 +93,7 @@ _MODELS: tuple[tuple[ModelSpec, str | None], ...] = (
                 "Top-down COCO-17 or Halpe-26 pose; prediction takes explicit person boxes",
                 requires_person_boxes=True,
             ),
-            "wvision.models.mmpose.rtmpose_t.adapter:create_adapter",
+            "wvision.models.mmpose.rtmpose.adapter:create_adapter",
         )
         for size in ("t", "s", "m", "l", "x")
     ),
@@ -80,6 +109,23 @@ _MODELS: tuple[tuple[ModelSpec, str | None], ...] = (
             "wvision.models.mmdetection.rtmdet.adapter:create_adapter",
         )
         for size in ("tiny", "s", "m", "l", "x")
+    ),
+    *(
+        (
+            ModelSpec(
+                f"mmdetection/{name}",
+                "mmdetection",
+                "detect",
+                _vision_capabilities(("supervised",)),
+                description,
+            ),
+            f"wvision.models.mmdetection.{family}.adapter:create_adapter",
+        )
+        for name, family, description in (
+            ("dino-r50", "dino_detr", "DINO-DETR with ResNet-50"),
+            ("efficientdet-d0", "efficientdet", "EfficientDet D0 with EfficientNet-B0 and BiFPN"),
+            ("vitdet-b", "vitdet", "ViTDet with a ViT-B backbone and box head"),
+        )
     ),
     (
         ModelSpec(
@@ -128,6 +174,16 @@ _MODELS: tuple[tuple[ModelSpec, str | None], ...] = (
             "Verified Windows CPU/CUDA; backbone transfer to Faster R-CNN or Soft Teacher",
         ),
         None,
+    ),
+    (
+        ModelSpec(
+            "transformers/dinov2-small-detr",
+            "transformers",
+            "detect",
+            _vision_capabilities(("supervised",)),
+            "DETR with DINOv2 ViT-S/14; supervised detection from random initialization",
+        ),
+        "wvision.models.transformers.dinov2_small_detr.adapter:create_adapter",
     ),
     (
         ModelSpec(

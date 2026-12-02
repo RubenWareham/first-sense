@@ -98,7 +98,9 @@ def evaluate(request: dict[str, Any], directory: Path) -> dict[str, Any]:
     return {"metrics": {f"mmdetection/{key}": float(value) for key, value in values.items()}}
 
 
-def predict(request: dict[str, Any], directory: Path) -> dict[str, Any]:
+def predict(
+    request: dict[str, Any], directory: Path, *, filter_scores: bool = False
+) -> dict[str, Any]:
     from mmdet.apis import inference_detector
 
     model = inference_model(request)
@@ -107,6 +109,8 @@ def predict(request: dict[str, Any], directory: Path) -> dict[str, Any]:
         for source in request["source"]:
             result = inference_detector(model, source)
             instances = result.pred_instances.cpu()
+            if filter_scores and (threshold := request.get("score_threshold")) is not None:
+                instances = instances[instances.scores >= threshold]
             handle.write(
                 json.dumps(
                     {

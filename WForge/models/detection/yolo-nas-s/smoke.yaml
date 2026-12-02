@@ -1,0 +1,14 @@
+schema_version: 1
+model: super-gradients/yolo-nas-s
+task: detect
+profile: smoke
+description: One supervised YOLO-NAS-S epoch from random initialization.
+upstream:
+  repository: https://github.com/Deci-AI/super-gradients
+  version: "3.7.1"
+  reference: yolo_nas_s and the PPYoloELoss training recipe
+  license: Apache-2.0
+training:
+  epochs: 1
+  imgsz: 64
+  batch: 2

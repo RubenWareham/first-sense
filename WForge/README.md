@@ -22,6 +22,8 @@ dataset validation, experiment tracking, and normalized results.
 | Model / method | Workflow | Guide |
 | --- | --- | --- |
 | YOLO11 n/s/m/l/x | Supervised detection and fine-tuning from a matching trusted local checkpoint | [Detection](docs/DEVELOPMENT.md) |
+| YOLOv8n, YOLOv10n, YOLO12n, YOLO26n, YOLO-NAS-S, RT-DETR-L | Supervised bounding-box detection | [Detectors](docs/DETECTORS.md) |
+| DINO-DETR R50, DINOv2 ViT-S/14 + DETR, EfficientDet D0, ViTDet-B | Supervised bounding-box detection | [Detectors](docs/DETECTORS.md) |
 | YOLO11-pose n/s/m/l/x | Supervised 2D human pose with COCO-17, Halpe-26, or a custom skeleton | [Pose](docs/POSE.md) |
 | RTMPose t/s/m/l/x | Supervised top-down COCO-17 or Halpe-26 pose from person boxes | [RTMPose](docs/RTMPOSE.md) |
 | RTMDet tiny/s/m/l/x | Supervised detection with native COCO bbox evaluation | [RTMDet](docs/RTMDET.md) |
@@ -29,8 +31,8 @@ dataset validation, experiment tracking, and normalized results.
 | SimSiam ResNet-50 | Self-supervised pretraining; backbone transfer into Faster R-CNN or Soft Teacher | [Self-supervised learning](docs/SELF_SUPERVISED.md) |
 | DINOv3 ConvNeXt Tiny + DETR | Supervised detection with random or explicitly supplied local backbone weights | [DINOv3](docs/DINOV3.md) |
 
-The main application uses Python 3.12. YOLO runs in that process; DINOv3 uses an
-isolated Python 3.12 backend. The OpenMMLab integrations use isolated Python 3.10
+The main application uses Python 3.12. Ultralytics runs in that process. Transformers uses
+an isolated Python 3.12 backend. OpenMMLab and SuperGradients use isolated Python 3.10
 backends. See [GPU setup](docs/GPU.md) and the [verification index](docs/verification/README.md)
 for the Windows environments and hardware checks. Optimizer-state recovery, explicit mixed precision,
 portable bundles, multi-model/parameter-grid comparison with shared COCO validation,

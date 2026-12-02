@@ -1,0 +1,1 @@
+"""Ultralytics RT-DETR integration."""

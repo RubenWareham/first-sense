@@ -1,0 +1,14 @@
+schema_version: 1
+model: mmdetection/dino-r50
+task: detect
+profile: smoke
+description: One supervised DINO-DETR iteration from random initialization.
+upstream:
+  repository: https://github.com/open-mmlab/mmdetection
+  version: "3.3.0"
+  reference: configs/dino/dino-4scale_r50_8xb2-12e_coco.py
+  license: Apache-2.0
+training:
+  max_iters: 1
+  imgsz: 256
+  batch: 1

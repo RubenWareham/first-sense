@@ -18,7 +18,7 @@ from wvision.adapters.ultralytics.backend import BACKEND_VERSION
 from wvision.datasets.detection import Dataset, sha256
 from wvision.datasets.pose import JOINTS
 from wvision.models.ultralytics.yolo11 import operations as yolo
-from wvision.models.ultralytics.yolo11.config import TrainConfig
+from wvision.models.ultralytics.yolo11.config import TrainConfig, resolve
 
 
 class UltralyticsYOLO11:
@@ -37,12 +37,7 @@ class UltralyticsYOLO11:
         self.evaluator = f"ultralytics {BACKEND_VERSION} {kind} AP"
 
     def resolve(self, values: dict[str, Any]) -> TrainConfig:
-        config = TrainConfig.resolve(values)
-        if self.spec.task == "pose" and (
-            config.precision != "fp32" or config.devices or config.checkpoint_interval != 1
-        ):
-            raise ValueError("Pose supports single-device FP32 training without recovery options")
-        return config
+        return resolve(values, self.spec.task)
 
     def selection(self, learning: str) -> dict[str, str]:
         return dict(yolo.POSE_SELECTION if self.spec.task == "pose" else yolo.SELECTION)
@@ -136,6 +131,9 @@ class UltralyticsYOLO11:
     def evaluate(
         self, dataset: Dataset, split: str, context: DetectionContext, directory: Path
     ) -> dict[str, float]:
+        options: dict[str, Any] = {}
+        if dataset.skeleton is not None:
+            options["skeleton"] = dataset.skeleton
         return yolo.evaluate(
             context.checkpoint,
             dataset.write_upstream(directory, split),
@@ -146,11 +144,11 @@ class UltralyticsYOLO11:
             device=context.device,
             task=self.spec.task,
             scale=self.scale,
-            **({"skeleton": dataset.skeleton} if dataset.skeleton is not None else {}),
+            **options,
         )
 
     def predict(self, samples: list[Path], context: DetectionContext, directory: Path) -> int:
-        options = {}
+        options: dict[str, Any] = {}
         if context.score_threshold is not None:
             options["conf"] = context.score_threshold
         if context.max_detections is not None:

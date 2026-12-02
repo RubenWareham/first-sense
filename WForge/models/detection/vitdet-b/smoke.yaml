@@ -1,0 +1,14 @@
+schema_version: 1
+model: mmdetection/vitdet-b
+task: detect
+profile: smoke
+description: One supervised box-only ViTDet-B iteration from random initialization.
+upstream:
+  repository: https://github.com/open-mmlab/mmdetection
+  version: "3.3.0"
+  reference: projects/ViTDet/configs/vitdet_mask-rcnn_vit-b-mae_lsj-100e.py
+  license: Apache-2.0
+training:
+  max_iters: 1
+  imgsz: 256
+  batch: 1

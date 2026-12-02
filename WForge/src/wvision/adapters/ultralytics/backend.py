@@ -12,22 +12,24 @@ from unittest.mock import patch
 from wvision.adapters.shared.devices import canonical_device, require_single_process, runtime_device
 
 BACKEND_VERSION = "8.3.4"
+MODERN_VERSION = "8.4.6"
 _LOCK = threading.RLock()
 
 
-def check_dependency() -> None:
+def check_dependency(expected: str = BACKEND_VERSION) -> None:
+    extra = "ultralytics-modern" if expected == MODERN_VERSION else "ultralytics"
     try:
         version = metadata.version("ultralytics")
     except metadata.PackageNotFoundError as error:
         raise RuntimeError(
             "Install the matching PyTorch build first, then from WForge/ (the package root) run: "
-            "python -m pip install -e '.[ultralytics]'. Use the pinned CPU setup in "
+            f"python -m pip install -e '.[{extra}]'. Use the pinned CPU setup in "
             "docs/DEVELOPMENT.md or the CUDA setup in docs/GPU.md."
         ) from error
-    if version != BACKEND_VERSION:
+    if version != expected:
         raise RuntimeError(
-            f"Expected ultralytics=={BACKEND_VERSION}, found {version}. "
-            "Use the documented backend environment."
+            f"Expected ultralytics=={expected}, found {version}. "
+            f"Install the '{extra}' extra in its own environment."
         )
 
 
@@ -38,6 +40,8 @@ def backend(
     *,
     managed_distributed: bool = False,
     requested_device: str | None = None,
+    version: str = BACKEND_VERSION,
+    rtdetr: bool = False,
 ) -> Iterator[Any]:
     """Disable upstream networking/loggers without changing installed upstream source.
 
@@ -46,7 +50,7 @@ def backend(
     """
     if not managed_distributed:
         require_single_process()
-    check_dependency()
+    check_dependency(version)
     with _LOCK, ExitStack() as stack:
         settings_dir = Path.cwd() / ".wvision" / "ultralytics"
         settings_dir.mkdir(parents=True, exist_ok=True)
@@ -55,9 +59,13 @@ def backend(
                 os.environ, {"YOLO_CONFIG_DIR": str(settings_dir), "YOLO_AUTOINSTALL": "false"}
             )
         )
-        from ultralytics import YOLO
-        from ultralytics.hub.utils import events
+        from ultralytics import RTDETR, YOLO
         from ultralytics.utils import SETTINGS
+
+        if version == MODERN_VERSION:
+            from ultralytics.utils.events import events
+        else:
+            from ultralytics.hub.utils import events
 
         integrations = (
             "sync",
@@ -106,7 +114,7 @@ def backend(
                 stack.enter_context(
                     patch(f"ultralytics.engine.{module}.select_device", explicit_device)
                 )
-        yield YOLO
+        yield RTDETR if rtdetr else YOLO
 
 
 def metrics(result: Any) -> dict[str, float]:

@@ -1,0 +1,1 @@
+"""ViTDet integration through MMDetection."""

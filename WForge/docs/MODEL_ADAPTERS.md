@@ -20,12 +20,11 @@ The YOLO11 integration lives in
 [`src/wvision/models/ultralytics/yolo11/`](../src/wvision/models/ultralytics/yolo11/):
 
 - `adapter.py`: supported operation contract and dataset/result translation.
-- `config.py`: validated YOLO11 training settings, formerly mixed into core config.
+- `config.py`: YOLO11 pose constraints on the shared Ultralytics training settings.
 - `operations.py`: YOLO11 task and scale checks, provenance, and
   upstream train/evaluate/predict calls.
 
-Reusable runtime/version/device/network settings remain in
-[`adapters/ultralytics/backend.py`](../src/wvision/adapters/ultralytics/backend.py).
+Reusable settings and execution live in [the Ultralytics adapter package](../src/wvision/adapters/ultralytics/).
 Framework imports occur only during execution in model integration modules or
 shared adapters/workers. Package/core imports still work without ML dependencies.
 The registry selects the model's factory directly; no forwarding adapter remains
@@ -40,9 +39,16 @@ the same ownership rule:
 | --- | --- |
 | `models/mmdetection/faster_rcnn_r50/` | Detector/Soft Teacher adapter, config, checked detector sources, operations worker |
 | `models/mmdetection/rtmdet/` | RTMDet recipe selection and supervised training settings; shares MMDetection evaluation and prediction |
-| `models/mmpose/rtmpose_t/` | RTMPose sizes and top-down pose worker |
+| `models/mmdetection/dino_detr/` | DINO-DETR recipe, query input constraints, and class configuration |
+| `models/mmdetection/efficientdet/` | EfficientDet recipe, BiFPN input constraints, and project configuration |
+| `models/mmdetection/vitdet/` | ViTDet recipe and bounding-box configuration |
+| `models/mmpose/rtmpose/` | RTMPose sizes and top-down pose worker |
 | `models/mmpretrain/simsiam_r50/` | Config, source-run validation/worker launcher, operations worker |
+| `models/super_gradients/yolo_nas/` | YOLO-NAS settings and worker |
+| `models/transformers/dinov2_small_detr/` | DINOv2 ViT-S/14 backbone and input constraints |
 | `models/transformers/dinov3_convnext_tiny_detr/` | Adapter, config/local backbone validation, operations worker |
+| `models/ultralytics/rtdetr/` | RT-DETR recipe, decoder input constraints, and prediction handling |
+| `models/ultralytics/yolov8/`, `yolov10/`, `yolo12/`, `yolo26/` | Bundled recipe and backend version for each YOLO family |
 
 The shared representation run lifecycle stays in `training/pretraining.py`.
 SimSiam's adapter owns its fixed worker and source model identity. Detection

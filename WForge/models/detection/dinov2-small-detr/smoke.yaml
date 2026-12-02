@@ -1,0 +1,16 @@
+schema_version: 1
+model: transformers/dinov2-small-detr
+task: detect
+profile: smoke
+description: One supervised DETR iteration with a randomly initialized DINOv2 ViT-S/14 backbone.
+upstream:
+  repository: https://github.com/huggingface/transformers
+  version: "5.22.2"
+  reference: Dinov2Backbone and DetrForObjectDetection
+  license: Apache-2.0
+training:
+  initialization: random
+  max_iters: 1
+  checkpoint_interval: 1
+  imgsz: 224
+  batch: 1

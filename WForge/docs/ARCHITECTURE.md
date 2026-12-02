@@ -93,18 +93,17 @@ adapter registration explicit; no runtime plugin discovery or empty task scaffol
 | Shared Transformers preflight | `adapters/transformers/runtime.py` |
 
 The Python `src/wvision/models/` tree owns model-specific integration code.
-It is distinct from the repository's top-level `models/` YAML profile catalog.
-All registered families now have model homes. This organization does not add
-new architectures, variants, learning modes, or checkpoint compatibility.
-Soft Teacher shares the Faster R-CNN model folder because it wraps that
-detector; no duplicate detector implementation is introduced.
+Each detector family has its own [adapter folder](MODEL_ADAPTERS.md#model-folders)
+and selects its recipe or backbone there. The top-level `models/` directory
+holds YAML profiles. Soft Teacher shares the Faster R-CNN model folder because
+it wraps that detector.
 
 Within `models/ultralytics/yolo11/`, `adapter.py` implements the common protocol,
-`config.py` validates model settings, and `operations.py` owns architecture checks,
-model provenance, and calls to upstream train/val/predict. Validation and test use
-the same evaluation function with separately staged splits. The shared
-`adapters/ultralytics/backend.py` handles the pinned dependency, scoped runtime
-settings, device selection, and metric normalization. No learning loop is copied.
+`config.py` validates pose constraints, and `operations.py` owns architecture checks,
+pose outputs, and export verification. Ultralytics adapters share execution and
+artifact handling under `adapters/ultralytics/`. The MMDetection and Transformers
+families share worker routines under their respective backend adapter packages.
+Validation and test use separately staged splits.
 
 Standalone workers locate the shared framework-free `adapters/shared/devices.py`
 relative to their packaged model file. Model-owned launchers choose a fixed

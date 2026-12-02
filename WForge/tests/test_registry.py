@@ -181,10 +181,37 @@ def test_local_backbone_rejects_wrong_architecture_and_executable_config(tmp_pat
 
 
 @pytest.mark.parametrize(
+    "model_id,package",
+    [
+        ("ultralytics/yolov8n", "ultralytics.yolov8"),
+        ("ultralytics/yolov10n", "ultralytics.yolov10"),
+        ("ultralytics/yolo12n", "ultralytics.yolo12"),
+        ("ultralytics/yolo26n", "ultralytics.yolo26"),
+        ("ultralytics/rtdetr-l", "ultralytics.rtdetr"),
+        ("super-gradients/yolo-nas-s", "super_gradients.yolo_nas"),
+        ("mmdetection/dino-r50", "mmdetection.dino_detr"),
+        ("mmdetection/efficientdet-d0", "mmdetection.efficientdet"),
+        ("mmdetection/vitdet-b", "mmdetection.vitdet"),
+        ("transformers/dinov2-small-detr", "transformers.dinov2_small_detr"),
+    ],
+)
+def test_detector_families_have_their_own_adapter(model_id: str, package: str) -> None:
+    spec = registry.get_model(model_id)
+    factory = next(reference for candidate, reference in registry._MODELS if candidate == spec)
+    assert factory == f"wvision.models.{package}.adapter:create_adapter"
+    python = None if spec.backend == "ultralytics" else sys.executable
+    assert registry.vision_adapter(model_id, python).spec == spec
+
+
+@pytest.mark.parametrize(
     "worker",
     [
         "mmdetection/faster_rcnn_r50/operations.py",
         "mmpretrain/simsiam_r50/operations.py",
+        "mmdetection/dino_detr/operations.py",
+        "mmdetection/efficientdet/operations.py",
+        "mmdetection/vitdet/operations.py",
+        "transformers/dinov2_small_detr/operations.py",
         "transformers/dinov3_convnext_tiny_detr/operations.py",
     ],
 )

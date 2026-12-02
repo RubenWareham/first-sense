@@ -1,5 +1,8 @@
 # Verification evidence
 
+[Supervised object detectors](../DETECTORS.md#verification) records the CPU
+workflow checks for the additional YOLO, RT-DETR, DINO, EfficientDet, and ViTDet variants.
+
 [YOLO11 and RTMPose sizes and RTMDet detection](../MILESTONES.md#m4b--yolo11-and-rtmpose-sizes-and-rtmdet-detection)
 records checks for the expanded model families.
 

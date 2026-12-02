@@ -1,0 +1,16 @@
+schema_version: 1
+model: ultralytics/yolov10n
+task: detect
+profile: smoke
+description: One supervised yolov10n epoch from random initialization.
+upstream:
+  repository: https://github.com/ultralytics/ultralytics
+  version: "8.3.4"
+  license: AGPL-3.0
+  reference: ultralytics/cfg/models/v10/yolov10n.yaml
+training:
+  epochs: 1
+  imgsz: 64
+  batch: 2
+  backend_options:
+    mosaic: 0.0

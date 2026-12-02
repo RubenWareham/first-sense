@@ -424,7 +424,7 @@ $env:WVISION_TEST_OFFLINE = "1"
 $env:WVISION_TEST_DEVICE = "cpu"
 python -m pytest -q -m integration tests/test_detection_variants.py tests/test_rtmpose.py
 $env:WVISION_TEST_DEVICE = "cuda:0"
-python -m pytest -q -m integration tests/test_detection_variants.py tests/test_rtmpose.py -k "detect-x or pose-x or tiny or rtmdet_workflow[x] or x-halpe26"
+python -m pytest -q -m integration tests/test_detection_variants.py tests/test_rtmpose.py -k "detect-x or pose-x or tiny or rtmdet-x or x-halpe26"
 ```
 
 Evidence (2026-11-25): 20 CPU cases completed train, validation, test, and

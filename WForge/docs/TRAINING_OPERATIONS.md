@@ -17,8 +17,9 @@ python -m wvision experiments --plan examples/experiments.yaml
 Prepare the [tiny example](../datasets/README.md) first, or copy the
 [plan](../examples/experiments.yaml) and point `data` at your own WVision manifest.
 All paths in a plan resolve relative to the plan. Model YAML defaults apply first,
-then `training`, then the Cartesian product of `grid` values. A dotted grid key
-such as `backend_options.lr0` changes that option while preserving other settings.
+then `training`, then the Cartesian product of `grid` values. A whole
+`backend_options` field replaces the previous mapping. A dotted grid key such as
+`backend_options.lr0` changes one option. Grid keys apply in the order they appear.
 
 ```yaml
 schema_version: 1
@@ -50,6 +51,10 @@ For compatible detector-run sources, `initialization.transfer_scope` selects
 `detector` (default, identical classes) or `backbone` (new target heads/classes).
 See the [cross-dataset transfer contract](WEIGHT_COMPATIBILITY.md).
 
+Before any worker starts, the plan checks every job's settings, training capability,
+and initialization request. A YOLO11 checkpoint path must resolve to a local
+`.pt` file. The manifest must include labeled train and validation
+for supervised jobs, plus unlabeled train when a job uses Soft Teacher.
 Jobs run sequentially to avoid accidental GPU oversubscription. Every job retains
 its configuration, checkpoints, log, and validation artifacts. The collection
 updates `comparison.json`, `comparison.csv`, and `comparison.html` after each
@@ -247,6 +252,7 @@ the destination shallow when preserving long legacy source filenames.
 Verified ONNX export covers YOLO11 n/s/m/l/x detection, DINOv3 ConvNeXt Tiny/DETR, and MMDetection
 Faster R-CNN / Soft Teacher through pinned MMDeploy. Native portable bundles
 remain available for all registered training workflows.
+List the verified exporters with `wvision models --operation export --device cpu`.
 Export does not add TensorRT, C++, or video/streaming runtime integration.
 
 ```powershell

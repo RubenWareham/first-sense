@@ -5,17 +5,21 @@ from pathlib import Path
 from typing import cast
 
 from wvision.adapters.base import Capability, DetectionAdapter, InitializationRule, ModelSpec
+from wvision.adapters.shared.devices import device_family
 
 
 def _vision_capabilities(
-    learning: tuple[str, ...], devices: tuple[str, ...] = ("cpu",)
+    learning: tuple[str, ...], devices: tuple[str, ...] = ("cpu",), *, export: bool = False
 ) -> tuple[Capability, ...]:
-    return tuple(
+    capabilities = tuple(
         Capability(mode, operation, device)
         for mode in learning
         for operation in ("train", "val", "test", "predict")
         for device in devices
     )
+    if export:
+        capabilities += tuple(Capability(mode, "export", "cpu") for mode in learning)
+    return capabilities
 
 
 # Factories are fixed, reviewed source references. They cannot be supplied through YAML.
@@ -26,7 +30,7 @@ _MODELS: tuple[tuple[ModelSpec, str | None], ...] = (
                 model_id,
                 "ultralytics",
                 "detect",
-                _vision_capabilities(("supervised",), ("cpu", "cuda")),
+                _vision_capabilities(("supervised",), ("cpu", "cuda"), export=True),
                 "Supervised YOLO11 detection; random or matching trusted local weights",
                 (InitializationRule(model_id, "checkpoint", "detector", "supervised"),),
                 exports=("onnx",),
@@ -132,7 +136,7 @@ _MODELS: tuple[tuple[ModelSpec, str | None], ...] = (
             "mmdetection/faster-rcnn-r50",
             "mmdetection",
             "detect",
-            _vision_capabilities(("supervised", "semi_supervised"), ("cpu", "cuda")),
+            _vision_capabilities(("supervised", "semi_supervised"), ("cpu", "cuda"), export=True),
             "Verified Windows CPU/single CUDA GPU; upstream Soft Teacher in semi-supervised mode",
             (
                 InitializationRule(
@@ -190,7 +194,7 @@ _MODELS: tuple[tuple[ModelSpec, str | None], ...] = (
             "transformers/dinov3-convnext-tiny-detr",
             "transformers",
             "detect",
-            _vision_capabilities(("supervised",), ("cpu", "cuda")),
+            _vision_capabilities(("supervised",), ("cpu", "cuda"), export=True),
             "Verified CPU/CUDA random/local-fixture paths; official pretrained weights unverified",
             (
                 InitializationRule(
@@ -204,9 +208,29 @@ _MODELS: tuple[tuple[ModelSpec, str | None], ...] = (
 )
 
 
-def list_models() -> tuple[ModelSpec, ...]:
-    """Return exact registered variants and joint capabilities without loading frameworks."""
-    return tuple(spec for spec, _ in _MODELS)
+def list_models(
+    *,
+    task: str | None = None,
+    learning: str | None = None,
+    operation: str | None = None,
+    device: str | None = None,
+) -> tuple[ModelSpec, ...]:
+    """List registered models with a capability matching all supplied filters."""
+    specs = (spec for spec, _ in _MODELS if task is None or spec.task == task)
+    if learning is None and operation is None and device is None:
+        return tuple(specs)
+
+    family = device_family(device) if device is not None else None
+    return tuple(
+        spec
+        for spec in specs
+        if any(
+            (learning is None or capability.learning == learning)
+            and (operation is None or capability.operation == operation)
+            and (family is None or capability.device == family)
+            for capability in spec.capabilities
+        )
+    )
 
 
 def get_model(model_id: str) -> ModelSpec:

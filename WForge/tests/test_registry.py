@@ -3,7 +3,7 @@
 import json
 import subprocess
 import sys
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +23,10 @@ from wvision.models.ultralytics.yolo11 import operations as ultralytics
 def test_catalog_and_cli_are_framework_free() -> None:
     code = (
         "import sys; from wvision import Vision, list_models; "
+        "modules = set(sys.modules); "
+        "assert list_models(task='representation', operation='pretrain'); "
+        "assert not any(name.startswith('wvision.models.') for name in sys.modules.keys() "
+        "- modules); "
         "Vision('ultralytics/yolo11n'); Vision('ultralytics/yolo11n-pose'); "
         "Vision('mmpose/rtmpose-t', backend_python=sys.executable); "
         "Vision('mmdetection/faster-rcnn-r50', backend_python=sys.executable); "
@@ -33,9 +37,82 @@ def test_catalog_and_cli_are_framework_free() -> None:
     result = subprocess.run(
         [sys.executable, "-m", "wvision", "models"], capture_output=True, text=True, check=True
     )
-    assert {item["model_id"] for item in json.loads(result.stdout)} == {
-        spec.model_id for spec in list_models()
-    }
+    assert json.loads(result.stdout) == json.loads(json.dumps([asdict(s) for s in list_models()]))
+
+
+@pytest.mark.parametrize(
+    "task,learning,operation,device,expected",
+    [
+        ("detect", "semi_supervised", "train", "cpu", ("mmdetection/faster-rcnn-r50",)),
+        ("representation", "self_supervised", "pretrain", "cuda:2", ("mmpretrain/simsiam-r50",)),
+        ("pose", "semi_supervised", "train", "cpu", ()),
+        (
+            "detect",
+            "supervised",
+            "export",
+            "cpu",
+            (
+                "ultralytics/yolo11n",
+                "ultralytics/yolo11s",
+                "ultralytics/yolo11m",
+                "ultralytics/yolo11l",
+                "ultralytics/yolo11x",
+                "mmdetection/faster-rcnn-r50",
+                "transformers/dinov3-convnext-tiny-detr",
+            ),
+        ),
+    ],
+)
+def test_catalog_filters_match_cli(
+    task: str, learning: str, operation: str, device: str, expected: tuple[str, ...]
+) -> None:
+    specs = list_models(task=task, learning=learning, operation=operation, device=device)
+    assert tuple(spec.model_id for spec in specs) == expected
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "wvision",
+            "models",
+            "--task",
+            task,
+            "--learning",
+            learning,
+            "--operation",
+            operation,
+            "--device",
+            device,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(result.stdout) == json.loads(json.dumps([asdict(spec) for spec in specs]))
+
+
+def test_catalog_filters_require_a_single_capability(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = ModelSpec(
+        "example/model",
+        "example",
+        "detect",
+        (Capability("supervised", "train"), Capability("semi_supervised", "predict", "cuda")),
+        "test only",
+    )
+    monkeypatch.setattr(registry, "_MODELS", ((spec, None),))
+    assert list_models(learning="supervised") == (spec,)
+    assert list_models(operation="predict", device="cuda") == (spec,)
+    assert list_models(learning="supervised", operation="predict", device="cuda") == ()
+
+
+def test_export_discovery_matches_registered_formats_and_devices() -> None:
+    exporters = tuple(spec for spec in list_models() if spec.exports)
+    assert list_models(operation="export") == exporters
+    for spec in exporters:
+        spec.require("supervised", "export", "cpu")
+    soft_teacher = registry.get_model("mmdetection/faster-rcnn-r50")
+    soft_teacher.require("semi_supervised", "export", "cpu")
+    assert list_models(operation="export", learning="semi_supervised") == (soft_teacher,)
+    assert list_models(operation="export", device="cuda:0") == ()
 
 
 def test_joint_capability_gate() -> None:

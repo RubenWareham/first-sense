@@ -17,6 +17,7 @@ from wvision.core.model_config import ModelConfig, comparison_model
 from wvision.core.registry import get_model, vision_adapter
 from wvision.datasets.budgets import load_budget_metadata
 from wvision.datasets.detection import load_dataset
+from wvision.experiments.comparison import _jobs
 from wvision.models.mmpretrain.simsiam_r50.config import PretrainConfig
 from wvision.models.ultralytics.yolo11 import operations as ultralytics
 
@@ -70,7 +71,7 @@ def test_constructor_settings_overrides_and_self_contained_run(
     ) -> dict[str, Any]:
         assert task == "detect" and scale == "n"
         assert settings.epochs == 1 and settings.imgsz == 128 and settings.batch == 2
-        assert settings.backend_options == {"mixup": 0.3}
+        assert settings.backend_options == {"mixup": 0.3, "lr0": 0.001}
         saved = directory / "best.pt"
         saved.write_bytes(b"boundary fixture; not model support evidence")
         return {"best": saved, "last": saved, "metrics": {"fixture/loss": 1.0}}
@@ -94,7 +95,7 @@ def test_constructor_settings_overrides_and_self_contained_run(
     monkeypatch.setattr(ultralytics, "evaluate", evaluate)
     model = Vision(source)
     trained = model.train(
-        manifest, epochs=1, backend_options={"mixup": 0.3}, output=tmp_path / "runs"
+        manifest, epochs=1, backend_options={"mixup": 0.3, "lr0": 0.001}, output=tmp_path / "runs"
     )
     snapshot = json.loads((trained.artifact_dir / "model-definition.json").read_text())
     assert snapshot["document"]["training"]["epochs"] == 5
@@ -103,6 +104,25 @@ def test_constructor_settings_overrides_and_self_contained_run(
     assert resolved["epochs"] == 1 and resolved["imgsz"] == 128
     state = json.loads((trained.artifact_dir / "run.json").read_text())
     assert state["model"] == "ultralytics/yolo11n" and state["model_definition"] == snapshot
+    plan = {
+        "schema_version": 1,
+        "experiments": [
+            {
+                "name": "explicit-options",
+                "model": source.name,
+                "training": {"epochs": 3, "backend_options": {"mixup": 0.3}},
+                "grid": {"epochs": [1], "backend_options.lr0": [0.001]},
+            },
+            {
+                "name": "grid-options",
+                "model": source.name,
+                "training": {"epochs": 1, "backend_options": {"degrees": 1}},
+                "grid": {"backend_options": [{"mixup": 0.3}], "backend_options.lr0": [0.001]},
+            },
+        ],
+    }
+    assert all(job["training"] == state["config"] for job in _jobs(plan, tmp_path))
+    assert plan["experiments"][1]["grid"]["backend_options"] == [{"mixup": 0.3}]
     source.unlink()
     assert Vision.from_run(trained.artifact_dir).val(output=tmp_path / "runs").split == "val"
 

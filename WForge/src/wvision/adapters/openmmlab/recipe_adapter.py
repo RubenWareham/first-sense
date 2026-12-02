@@ -10,6 +10,7 @@ from wvision.adapters.base import (
     DetectionSettings,
     Initialization,
     ModelSpec,
+    TrainingWorkflow,
 )
 from wvision.adapters.openmmlab.detector import MMDetectionAdapter
 from wvision.adapters.shared.devices import canonical_device
@@ -71,8 +72,8 @@ class RecipeDetector(MMDetectionAdapter):
                 )
         return replace(settings, device=canonical_device(settings.device))
 
-    def selection(self, learning: str) -> dict[str, str]:
-        return {"metric": "coco/bbox_mAP", "direction": "maximize"}
+    def training_workflow(self, learning: str) -> TrainingWorkflow:
+        return TrainingWorkflow({"metric": "coco/bbox_mAP", "direction": "maximize"})
 
     def validate_training(self, settings: DetectionSettings, inputs: Initialization) -> None:
         if any(

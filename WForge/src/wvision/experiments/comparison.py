@@ -14,14 +14,14 @@ from pathlib import Path
 from typing import Any
 
 from wvision.adapters.shared.process import stop_process_tree
-from wvision.api import Vision
 from wvision.core.config import load_yaml, reject_unknown
 from wvision.core.contracts import ExperimentResult
 from wvision.core.model_config import model_reference, training_values
-from wvision.core.registry import get_model
+from wvision.core.registry import get_model, vision_adapter
 from wvision.datasets.detection import load_dataset, sha256
 from wvision.evaluation.detection import COCO_PROTOCOL, evaluate_predictions, require_evaluator
 from wvision.experiments.artifacts import operation, write_json
+from wvision.training.request import resolve_training_settings, validate_training_request
 
 
 def _reference(value: Any, base: Path) -> str:
@@ -87,27 +87,40 @@ def _jobs(plan: dict[str, Any], base: Path) -> list[dict[str, Any]]:
         if model and Path(model).suffix.lower() in {".yaml", ".yml"}:
             model = _reference(model, base)
         run = _reference(entry["run"], base) if entry.get("run") else None
+        definition = None
         if model:
-            model_id = model_reference(model)[0]
+            model_id, definition = model_reference(model)
         else:
             assert run is not None
             model_id = json.loads((Path(run) / "run.json").read_text(encoding="utf-8"))["model"]
         if get_model(model_id).task != "detect":
             raise ValueError("The shared COCO bbox experiments workflow only supports detection")
         backend = _reference(entry["backend_python"], base) if entry.get("backend_python") else None
-        detector = Vision(model, backend_python=backend) if model else None
-        defaults = training_values(detector._definition, training) if detector else training
+        adapter = vision_adapter(model_id, backend) if model else None
+        if adapter is not None and definition is not None:
+            resolve_training_settings(adapter, definition.training())
+        defaults = training_values(definition, training)
+        initialization = {
+            key: (value if key == "transfer_scope" else _reference(value, base))
+            for key, value in initial.items()
+        }
         for index, values in enumerate(itertools.product(*grid.values())):
             settings = deepcopy(defaults)
             for key, value in zip(grid, values, strict=True):
                 if key.startswith("backend_options.") and key.count(".") == 1:
-                    settings.setdefault("backend_options", {})[key.split(".")[1]] = value
+                    options = settings.setdefault("backend_options", {})
+                    if not isinstance(options, dict):
+                        raise ValueError("backend_options must be a mapping for dotted grid fields")
+                    options[key.split(".")[1]] = deepcopy(value)
                 elif "." not in key:
-                    settings[key] = value
+                    settings[key] = deepcopy(value)
                 else:
                     raise ValueError(f"Unsupported grid field: {key}")
-            if detector:
-                settings = detector._adapter.resolve(settings).to_dict()
+            required_splits: tuple[str, ...] = ()
+            if adapter is not None:
+                resolved, _ = validate_training_request(adapter, settings, **initialization)
+                required_splits = adapter.training_workflow(resolved.learning).required_splits
+                settings = resolved.to_dict()
             result.append(
                 {
                     "name": f"{name}-{index + 1:03d}" if grid else name,
@@ -118,10 +131,8 @@ def _jobs(plan: dict[str, Any], base: Path) -> list[dict[str, Any]]:
                     else sys.executable,
                     "backend_python": backend,
                     "training": settings,
-                    "initialization": {
-                        key: (value if key == "transfer_scope" else _reference(value, base))
-                        for key, value in initial.items()
-                    },
+                    "initialization": initialization,
+                    "required_splits": required_splits,
                 }
             )
             if result[-1]["name"] in generated:
@@ -300,7 +311,10 @@ def run_experiments(plan: str | Path, *, output: str | Path = "runs") -> Experim
     checksum = sha256(path)
     document = load_yaml(path)
     jobs = _jobs(document, path.parent)
-    dataset = load_dataset(_reference(document.get("data"), path.parent), ("train_labeled", "val"))
+    required = {"val"}
+    for job in jobs:
+        required.update(job.pop("required_splits"))
+    dataset = load_dataset(_reference(document.get("data"), path.parent), tuple(sorted(required)))
     if document.get("require_groups") and not dataset.groups:
         raise ValueError("This experiment requires explicit, isolated dataset groups")
     if checksum != sha256(path):

@@ -1,5 +1,6 @@
 """Group separation, derived data provenance, and cross-dataset transfer boundaries."""
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -169,6 +170,8 @@ def test_experiment_group_requirement_and_transfer_scope(manifest: Path, tmp_pat
     with patch.object(comparison, "require_evaluator"), pytest.raises(ValueError, match="isolated"):
         run_experiments(path, output=tmp_path / "runs")
     assert not (tmp_path / "runs").exists()
+    plan["experiments"][0]["model"] = "mmdetection/faster-rcnn-r50"
+    plan["experiments"][0]["backend_python"] = sys.executable
     plan["experiments"][0]["initialization"] = {
         "transfer_scope": "backbone",
         "detector_run": str(tmp_path),

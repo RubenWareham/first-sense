@@ -11,6 +11,7 @@ from wvision.adapters.base import (
     Initialization,
     ModelSpec,
     TrainingOutput,
+    TrainingWorkflow,
 )
 from wvision.adapters.openmmlab.backend import interpreter
 from wvision.adapters.shared.devices import canonical_device
@@ -63,8 +64,8 @@ class RTMPose:
                 raise ValueError(f"RTMPose {name} must be an integer >= {minimum}")
         return replace(settings, device=canonical_device(settings.device))
 
-    def selection(self, learning: str) -> dict[str, str]:
-        return {"metric": "mmpose/coco/AP", "direction": "maximize"}
+    def training_workflow(self, learning: str) -> TrainingWorkflow:
+        return TrainingWorkflow({"metric": "mmpose/coco/AP", "direction": "maximize"})
 
     def validate_training(self, settings: DetectionSettings, inputs: Initialization) -> None:
         if any(

@@ -9,6 +9,7 @@ from wvision.adapters.base import (
     DetectionSettings,
     Initialization,
     ModelSpec,
+    TrainingWorkflow,
 )
 from wvision.adapters.openmmlab.backend import interpreter
 from wvision.adapters.shared.coco_worker import CocoWorkerAdapter
@@ -38,8 +39,8 @@ class YoloNas(CocoWorkerAdapter):
             raise ValueError("YOLO-NAS only accepts the backend option lr0")
         return config
 
-    def selection(self, learning: str) -> dict[str, str]:
-        return {"metric": "mAP@0.50:0.95", "direction": "maximize"}
+    def training_workflow(self, learning: str) -> TrainingWorkflow:
+        return TrainingWorkflow({"metric": "mAP@0.50:0.95", "direction": "maximize"})
 
     def validate_training(self, settings: DetectionSettings, inputs: Initialization) -> None:
         if any(

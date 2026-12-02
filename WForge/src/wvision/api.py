@@ -8,7 +8,7 @@ from typing import Any
 
 from PIL import Image
 
-from wvision.adapters.base import DetectionContext, Initialization
+from wvision.adapters.base import DetectionContext
 from wvision.adapters.shared.devices import canonical_device
 from wvision.core.contracts import EvaluationResult, ExportResult, PredictionResult, RunResult
 from wvision.core.model_config import model_reference, training_values
@@ -18,6 +18,11 @@ from wvision.datasets.pose import PoseSkeleton, read_person_boxes, restore_skele
 from wvision.experiments.artifacts import artifact_reference, operation, write_json
 from wvision.experiments.portable import verify_bundle
 from wvision.training.recovery import resolve_resume, stage_resume
+from wvision.training.request import (
+    resolve_checkpoint_file,
+    resolve_training_settings,
+    validate_training_request,
+)
 
 
 class Vision:
@@ -45,8 +50,7 @@ class Vision:
         self._batch = 16
         self._device = "cpu"
         if self._definition is not None:
-            defaults = self._adapter.resolve(self._definition.training())
-            self._adapter.spec.require(defaults.learning, "train", defaults.device)
+            defaults = resolve_training_settings(self._adapter, self._definition.training())
             self._learning, self._device = defaults.learning, defaults.device
             self._imgsz, self._batch = defaults.imgsz, defaults.batch
 
@@ -97,19 +101,31 @@ class Vision:
         return instance
 
     def _resolve_checkpoint(self, checkpoint: str | Path | None) -> Path:
-        path = Path(checkpoint).resolve(strict=True) if checkpoint else self._checkpoint
+        path = (
+            resolve_checkpoint_file(
+                Path(checkpoint).resolve(strict=True), self._adapter.checkpoint_suffix
+            )
+            if checkpoint
+            else resolve_checkpoint_file(self._checkpoint, self._adapter.checkpoint_suffix)
+            if self._checkpoint is not None
+            else None
+        )
         if not self._adapter.external_checkpoint and path != self._checkpoint:
             raise ValueError(
                 "This adapter only supports the selected checkpoint of a completed run"
             )
-        suffix = self._adapter.checkpoint_suffix
-        if path is None or not path.is_file() or path.suffix != suffix:
-            raise ValueError(f"Provide a trusted local {suffix} checkpoint or load a completed run")
+        if path is None:
+            raise ValueError(
+                f"Provide a trusted local {self._adapter.checkpoint_suffix} checkpoint or load a completed run"
+            )
+        self._validate_checkpoint_integrity(path)
+        return path
+
+    def _validate_checkpoint_integrity(self, path: Path) -> None:
         if path == self._checkpoint and sha256(path) != self._checkpoint_hash:
             raise ValueError("Run checkpoint content has changed")
         if self._model_config is not None and sha256(self._model_config) != self._model_config_hash:
             raise ValueError("Run model configuration content has changed")
-        return path
 
     def _context(self, checkpoint: Path, device: str) -> DetectionContext:
         if self._adapter.needs_model_config and self._model_config is None:
@@ -141,22 +157,20 @@ class Vision:
     ) -> RunResult:
         if self._definition is not None:
             self._definition.assert_unchanged()
-        settings = self._adapter.resolve(training_values(self._definition, overrides))
-        self._adapter.spec.require(settings.learning, "train", settings.device)
-        inputs = Initialization(
-            Path(checkpoint) if checkpoint is not None else None,
-            Path(pretraining_run) if pretraining_run is not None else None,
-            Path(backbone_weights) if backbone_weights is not None else None,
-            Path(detector_run) if detector_run is not None else None,
-            Path(resume_run) if resume_run is not None else None,
-            transfer_scope,
+        settings, inputs = validate_training_request(
+            self._adapter,
+            training_values(self._definition, overrides),
+            checkpoint=checkpoint,
+            pretraining_run=pretraining_run,
+            backbone_weights=backbone_weights,
+            detector_run=detector_run,
+            resume_run=resume_run,
+            transfer_scope=transfer_scope,
         )
-        self._adapter.validate_training(settings, inputs)
-        required: tuple[str, ...] = ("train_labeled", "val")
-        if settings.learning == "semi_supervised":
-            required += ("train_unlabeled",)
-        dataset = load_dataset(data, required, task=self._adapter.spec.task)
-        initial = self._resolve_checkpoint(checkpoint) if checkpoint else None
+        workflow = self._adapter.training_workflow(settings.learning)
+        if inputs.checkpoint is not None:
+            self._validate_checkpoint_integrity(inputs.checkpoint)
+        dataset = load_dataset(data, workflow.required_splits, task=self._adapter.spec.task)
         initialization = (
             {
                 "resume": resolve_resume(
@@ -165,13 +179,7 @@ class Vision:
             }
             if inputs.resume_run
             else self._adapter.initialization(
-                Initialization(
-                    initial,
-                    inputs.pretraining_run,
-                    inputs.backbone_weights,
-                    inputs.detector_run,
-                    transfer_scope=inputs.transfer_scope,
-                ),
+                inputs,
                 dataset,
                 settings,
             )
@@ -179,7 +187,7 @@ class Vision:
         self._adapter.check_dependency()
         resolved = {"model": self.model, "data": str(dataset.manifest), **settings.to_dict()}
         resolved["initialization_sources"] = initialization
-        selection = self._adapter.selection(settings.learning)
+        selection = workflow.selection
         resolved["selection"] = selection
         resolved["backend_python"] = str(self._backend_python) if self._backend_python else None
         with operation(output, "train", resolved) as directory:

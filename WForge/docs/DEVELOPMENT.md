@@ -43,6 +43,22 @@ one-epoch check or select an ID and set your own training budget.
 
 This section describes the Ultralytics adapter. The [semi-supervised guide](SEMI_SUPERVISED.md) describes MMDetection; the [self-supervised guide](SELF_SUPERVISED.md) describes SimSiam pretraining and detection transfer; the [DINOv3 guide](DINOV3.md) describes Transformers' downstream detector and pending official-weight verification. Each documents its environment and limits. `wvision models` / `list_models()` expose the catalog without loading ML frameworks. New integrations follow the [adapter strategy](MODEL_ADAPTERS.md).
 
+Use any combination of `task`, `learning`, `operation`, and `device` to filter
+the catalog. Each matching model has a single capability that satisfies all
+supplied learning, operation, and device filters. A device such as `cuda:0`
+matches the CUDA family. The result includes each matching model's full metadata.
+For example, both calls below find Faster R-CNN for CPU Soft Teacher training.
+
+```powershell
+wvision models --task detect --learning semi_supervised --operation train --device cpu
+```
+
+```python
+from wvision import list_models
+
+models = list_models(task="detect", learning="semi_supervised", operation="train", device="cpu")
+```
+
 `Vision(model).train(data, **overrides)` resolves adapter defaults, selected model-document settings, then explicit overrides. The CLI uses the same path. The manifest is a separate `data` argument. Unknown fields are errors.
 
 `Vision("models/detection/yolo11n/smoke.yaml")` selects a registered model plus its defaults through the [model-config schema](../models/README.md). On that instance, resolution is adapter defaults → model `training` section → explicit overrides. `backend_options` is replaced as a whole at each layer. The [dataset catalog](../datasets/README.md) supplies independent manifests and preparation steps. Registered-ID selection remains supported; flat settings files and `config=` / `--config` have been removed. See [migration notes](MIGRATION.md).

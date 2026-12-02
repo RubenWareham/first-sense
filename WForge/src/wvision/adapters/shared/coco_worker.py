@@ -4,7 +4,13 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
 
-from wvision.adapters.base import DetectionContext, DetectionSettings, ModelSpec, TrainingOutput
+from wvision.adapters.base import (
+    DetectionContext,
+    DetectionSettings,
+    ModelSpec,
+    TrainingOutput,
+    TrainingWorkflow,
+)
 from wvision.datasets.detection import Dataset
 
 
@@ -18,6 +24,9 @@ class CocoWorkerAdapter(ABC):
     @abstractmethod
     def _invoke(self, directory: Path, request: dict[str, Any]) -> dict[str, Any]: ...
 
+    @abstractmethod
+    def training_workflow(self, learning: str) -> TrainingWorkflow: ...
+
     def check_dependency(self) -> None:
         return None
 
@@ -28,9 +37,7 @@ class CocoWorkerAdapter(ABC):
         initialization: dict[str, Any],
         directory: Path,
     ) -> TrainingOutput:
-        names = ("train_labeled", "val") + (
-            ("train_unlabeled",) if settings.learning == "semi_supervised" else ()
-        )
+        names = self.training_workflow(settings.learning).required_splits
         result = self._invoke(
             directory,
             {

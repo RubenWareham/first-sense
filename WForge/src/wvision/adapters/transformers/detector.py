@@ -9,6 +9,7 @@ from wvision.adapters.base import (
     DetectionSettings,
     ModelSpec,
     TrainingOutput,
+    TrainingWorkflow,
 )
 from wvision.adapters.shared.process import invoke_worker
 from wvision.adapters.transformers.config import DetrTrainingConfig
@@ -38,8 +39,8 @@ class DetrAdapter:
     def resolve(self, values: dict[str, Any]) -> DetrTrainingConfig:
         return DetrTrainingConfig.resolve(values)
 
-    def selection(self, learning: str) -> dict[str, str]:
-        return {"metric": "eval_loss", "direction": "minimize"}
+    def training_workflow(self, learning: str) -> TrainingWorkflow:
+        return TrainingWorkflow({"metric": "eval_loss", "direction": "minimize"})
 
     def check_dependency(self) -> None:
         # Exact package and Python checks execute in the isolated worker.

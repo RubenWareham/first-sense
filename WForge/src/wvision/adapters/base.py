@@ -126,6 +126,12 @@ class Initialization:
 
 
 @dataclass(frozen=True)
+class TrainingWorkflow:
+    selection: dict[str, str]
+    required_splits: tuple[str, ...] = ("train_labeled", "val")
+
+
+@dataclass(frozen=True)
 class TrainingOutput:
     best: Path
     last: Path
@@ -162,7 +168,7 @@ class DetectionAdapter(Protocol):
 
     def resolve(self, values: dict[str, Any]) -> DetectionSettings: ...
 
-    def selection(self, learning: str) -> dict[str, str]: ...
+    def training_workflow(self, learning: str) -> TrainingWorkflow: ...
 
     def validate_training(self, settings: DetectionSettings, inputs: Initialization) -> None: ...
 

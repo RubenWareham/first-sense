@@ -7,10 +7,11 @@ from typing import Any
 
 import pytest
 
-from wvision import Vision, bundle_run, resume
+from wvision import Vision, bundle_run, resume, run_experiments
 from wvision.adapters.base import DetectionContext
 from wvision.adapters.shared.checkpoints import checkpoint_files, file_lock, record_checkpoint
 from wvision.adapters.shared.devices import distributed_visibility, validate_devices, worker_context
+from wvision.experiments import comparison
 from wvision.experiments.artifacts import run_lock, write_json
 from wvision.experiments.comparison import _jobs, _report
 from wvision.experiments.portable import verify_bundle
@@ -247,6 +248,85 @@ def test_parameter_grid_preserves_backend_options_and_interpreters(tmp_path: Pat
     plan["experiments"][0]["grid"] = {"epochs": []}  # type: ignore[index]
     with pytest.raises(ValueError, match="nonempty lists"):
         _jobs(plan, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("model", "grid", "error"),
+    [
+        (
+            "mmdetection/faster-rcnn-r50",
+            {"backend_options.backbone_style": ["pytorch", "caffe"]},
+            "backbone_style=pytorch",
+        ),
+        (
+            "mmdetection/faster-rcnn-r50",
+            {"learning": ["supervised", "semi_supervised"]},
+            "Required split.*train_unlabeled",
+        ),
+        ("ultralytics/yolov8n", {"device": ["cpu", "cuda:0"]}, "operation=train, device=cuda:0"),
+    ],
+)
+def test_invalid_final_grid_job_prevents_any_launch(
+    manifest: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    grid: dict[str, list[str]],
+    error: str,
+) -> None:
+    entry: dict[str, Any] = {"name": "candidate", "model": model, "grid": grid}
+    if model.startswith("mmdetection/"):
+        entry["backend_python"] = sys.executable
+    if "backend_options.backbone_style" in grid:
+        entry["initialization"] = {"pretraining_run": str(tmp_path)}
+    plan = tmp_path / "experiments.json"
+    write_json(plan, {"schema_version": 1, "data": str(manifest), "experiments": [entry]})
+    monkeypatch.setattr(comparison, "require_evaluator", lambda: None)
+    monkeypatch.setattr(
+        comparison.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("worker launched")
+    )
+    output = tmp_path / "comparison"
+    with pytest.raises(ValueError, match=error):
+        run_experiments(plan, output=output)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("checkpoint_kind", ["wrong_suffix", "directory"])
+def test_late_invalid_checkpoint_prevents_any_experiment_launch(
+    manifest: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checkpoint_kind: str,
+) -> None:
+    invalid = tmp_path / ("wrong.txt" if checkpoint_kind == "wrong_suffix" else "directory.pt")
+    if checkpoint_kind == "directory":
+        invalid.mkdir()
+    else:
+        invalid.write_bytes(b"not a checkpoint")
+    plan = tmp_path / "experiments.json"
+    write_json(
+        plan,
+        {
+            "schema_version": 1,
+            "data": str(manifest),
+            "experiments": [
+                {"name": "first", "model": "ultralytics/yolo11n"},
+                {
+                    "name": "later",
+                    "model": "ultralytics/yolo11n",
+                    "initialization": {"checkpoint": str(invalid)},
+                },
+            ],
+        },
+    )
+    monkeypatch.setattr(comparison, "require_evaluator", lambda: None)
+    monkeypatch.setattr(
+        comparison.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("worker launched")
+    )
+    output = tmp_path / "comparison"
+    with pytest.raises(ValueError, match=r"trusted local \.pt checkpoint file"):
+        run_experiments(plan, output=output)
+    assert not output.exists()
 
 
 def test_comparison_retains_metric_namespaces_and_never_ranks_test(tmp_path: Path) -> None:

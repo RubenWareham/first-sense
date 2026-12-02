@@ -158,7 +158,8 @@ def test_yolo_resume_bundle_onnx_and_experiment_grid(manifest: Path, tmp_path: P
                         "model": str(Path("models/detection/yolo11n/smoke.yaml").resolve()),
                         "training": {"device": device},
                         "grid": {"backend_options.lr0": [0.001, 0.01]},
-                    }
+                    },
+                    {"name": "existing", "run": str(trained.artifact_dir)},
                 ],
             }
         ),
@@ -166,8 +167,11 @@ def test_yolo_resume_bundle_onnx_and_experiment_grid(manifest: Path, tmp_path: P
     )
     compared = run_experiments(plan, output=tmp_path)
     report = json.loads(compared.report.read_text())
-    assert len(report["runs"]) == 2 and report["test_evaluated"] is False
+    assert len(report["runs"]) == 3 and report["test_evaluated"] is False
     assert all("wforge/coco/bbox_mAP" in r["validation"]["metrics"] for r in report["runs"])
+    existing = next(row for row in report["runs"] if row["name"] == "existing")
+    assert Path(existing["run"]) == trained.artifact_dir
+    assert existing["train_seconds"] is None
 
 
 @pytest.mark.ultralytics

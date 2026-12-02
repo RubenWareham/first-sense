@@ -2,12 +2,14 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
 from wvision import Vision, prepare_label_budget
 from wvision.datasets.detection import load_dataset
+from wvision.models.mmdetection.faster_rcnn_r50 import adapter
 from wvision.models.mmdetection.faster_rcnn_r50.adapter import invoke
 from wvision.models.mmdetection.faster_rcnn_r50.config import MODEL_ID, MMDetConfig
 
@@ -79,10 +81,27 @@ def test_mmdet_configuration_and_missing_environment(monkeypatch: pytest.MonkeyP
         MMDetConfig(backend_options={"cls_pseudo_thr": 0.5})
 
 
-def test_semi_requires_unlabeled_pool_before_worker(manifest: Path) -> None:
+def test_training_requires_unlabeled_only_for_soft_teacher(
+    manifest: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def supervised_worker(python: Path, directory: Path, request: dict[str, Any]) -> dict[str, Any]:
+        assert request["config"]["learning"] == "supervised"
+        assert set(request["data"]) == {"train_labeled", "val"}
+        checkpoint = directory / "model.pth"
+        checkpoint.write_bytes(b"fixture checkpoint")
+        config = directory / "model.py"
+        config.write_text("# fixture config")
+        return {"best": checkpoint, "last": checkpoint, "model_config": config, "metrics": {}}
+
+    monkeypatch.setattr(adapter, "invoke", supervised_worker)
     model = Vision(MODEL_ID, backend_python=sys.executable)
+    output = tmp_path / "runs"
     with pytest.raises(ValueError, match="train_unlabeled"):
-        model.train(manifest, learning="semi_supervised", max_iters=1)
+        model.train(manifest, learning="semi_supervised", max_iters=1, output=output)
+    assert not output.exists()
+    result = model.train(manifest, max_iters=1, output=output)
+    state = json.loads((result.artifact_dir / "run.json").read_text())
+    assert state["selection"] == {"metric": "coco/bbox_mAP", "direction": "maximize"}
 
 
 def test_mmdet_rejects_foreign_checkpoint_before_loading(manifest: Path, tmp_path: Path) -> None:

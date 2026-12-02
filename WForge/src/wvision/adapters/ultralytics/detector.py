@@ -10,6 +10,7 @@ from wvision.adapters.base import (
     Initialization,
     ModelSpec,
     TrainingOutput,
+    TrainingWorkflow,
 )
 from wvision.adapters.ultralytics import operations
 from wvision.adapters.ultralytics.backend import BACKEND_VERSION, check_dependency
@@ -47,10 +48,10 @@ class UltralyticsDetector:
             )
         return config
 
-    def selection(self, learning: str) -> dict[str, str]:
+    def training_workflow(self, learning: str) -> TrainingWorkflow:
         if self.recipe.version != BACKEND_VERSION:
-            return {"metric": "AP50_95", "direction": "maximize"}
-        return dict(operations.SELECTION)
+            return TrainingWorkflow({"metric": "AP50_95", "direction": "maximize"})
+        return TrainingWorkflow(dict(operations.SELECTION))
 
     def validate_training(self, settings: DetectionSettings, inputs: Initialization) -> None:
         if any(

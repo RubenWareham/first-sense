@@ -12,6 +12,7 @@ from wvision.adapters.base import (
     Initialization,
     ModelSpec,
     TrainingOutput,
+    TrainingWorkflow,
 )
 from wvision.adapters.shared.process import invoke_worker
 from wvision.adapters.ultralytics.backend import BACKEND_VERSION
@@ -39,8 +40,9 @@ class UltralyticsYOLO11:
     def resolve(self, values: dict[str, Any]) -> TrainConfig:
         return resolve(values, self.spec.task)
 
-    def selection(self, learning: str) -> dict[str, str]:
-        return dict(yolo.POSE_SELECTION if self.spec.task == "pose" else yolo.SELECTION)
+    def training_workflow(self, learning: str) -> TrainingWorkflow:
+        selection = yolo.POSE_SELECTION if self.spec.task == "pose" else yolo.SELECTION
+        return TrainingWorkflow(dict(selection))
 
     def validate_training(self, settings: DetectionSettings, inputs: Initialization) -> None:
         if self.spec.task == "pose" and any(

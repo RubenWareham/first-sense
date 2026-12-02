@@ -10,6 +10,7 @@ from wvision.adapters.base import (
     DetectionSettings,
     Initialization,
     ModelSpec,
+    TrainingWorkflow,
 )
 from wvision.adapters.openmmlab.detector import MMDetectionAdapter
 from wvision.adapters.shared.process import invoke_worker
@@ -26,11 +27,13 @@ class MMDetection(MMDetectionAdapter):
     def resolve(self, values: dict[str, Any]) -> MMDetConfig:
         return MMDetConfig.resolve(values)
 
-    def selection(self, learning: str) -> dict[str, str]:
-        return {
-            "metric": "teacher/coco/bbox_mAP" if learning == "semi_supervised" else "coco/bbox_mAP",
-            "direction": "maximize",
-        }
+    def training_workflow(self, learning: str) -> TrainingWorkflow:
+        if learning == "semi_supervised":
+            return TrainingWorkflow(
+                {"metric": "teacher/coco/bbox_mAP", "direction": "maximize"},
+                ("train_labeled", "val", "train_unlabeled"),
+            )
+        return TrainingWorkflow({"metric": "coco/bbox_mAP", "direction": "maximize"})
 
     def validate_training(self, settings: DetectionSettings, inputs: Initialization) -> None:
         if inputs.checkpoint is not None:

@@ -134,3 +134,39 @@ syntax checks. **Hosted execution remains
 unverified until the workflow runs on GitHub.** Failure evidence excludes datasets
 and weights. Actual two-GPU execution and hosted automation are the remaining M3m
 verification gates before calling the whole milestone complete.
+
+## Shared training request validation
+
+On 2026-12-02, the focused offline tests used the synthetic detection fixture
+to check direct/grid configuration parity, initialization and capability
+preflight, and Soft Teacher's unlabeled split requirement.
+
+```powershell
+python -m pytest -q tests/test_model_config.py tests/test_operations.py tests/test_semi_core.py tests/test_reliable_evaluation.py
+python -m pytest -q
+python -m ruff check src examples tests
+python -m ruff format --check src examples tests
+python -m mypy
+```
+
+The focused suite passed 112 tests. The full offline suite passed 238 tests.
+Ruff and mypy passed.
+
+The Windows CPU integration checks on an Intel Core i7-13620H used the synthetic
+rectangle fixture, the YOLO11n
+smoke profile (128×128, batch 2, FP32), and the Faster R-CNN/Soft Teacher smoke
+profiles (128×128, batch 2, FP32). The application ran on Python 3.12.3 with
+Ultralytics 8.3.4, PyTorch 2.4.1, ONNX Runtime 1.20.1, and pycocotools 2.0.11.
+The isolated MMDetection 3.3.0 worker used Python 3.10.20 and PyTorch 2.1.0+cpu.
+
+```powershell
+$env:WVISION_TEST_OFFLINE = "1"
+$env:WVISION_TEST_DEVICE = "cpu"
+python -m pytest -q -m integration tests/test_training_operations_integration.py tests/test_mmdet_integration.py -k "test_yolo_resume_bundle_onnx_and_experiment_grid or test_real_soft_teacher_comparison" --basetemp .wvision/p2i
+```
+
+Set `WVISION_MMDET_PYTHON` to the isolated worker interpreter before running.
+Both tests passed. The YOLO comparison trained two grid jobs and evaluated an
+existing run without retraining. The MMDetection comparison exercised supervised
+and Soft Teacher training, checkpoint selection, and evaluation.
+Local artifacts are in `.wvision/p2i` and the log is `.wvision/package2-integration.log`.

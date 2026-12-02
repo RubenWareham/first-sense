@@ -34,7 +34,11 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="wvision", description="Existing-model vision workflows")
     root.add_argument("--version", action="version", version="wvision 0.1.0.dev0")
     commands = root.add_subparsers(dest="operation", required=True)
-    commands.add_parser("models", help="List exact models and supported capability combinations")
+    models = commands.add_parser("models", help="List models and their supported capabilities")
+    models.add_argument("--task", help="Filter by model task")
+    models.add_argument("--learning", help="Filter by learning mode")
+    models.add_argument("--operation", dest="capability_operation", help="Filter by operation")
+    models.add_argument("--device", help="Filter by device family (cpu, cuda, or cuda:<index>)")
     train = commands.add_parser("train", help="Train a registered vision model")
     train.add_argument(
         "--model", default="ultralytics/yolo11n", help="Registered ID or model YAML path"
@@ -173,7 +177,15 @@ def main(argv: list[str] | None = None) -> int:
         # Keep stdout machine-readable, even when upstream emits progress messages.
         with redirect_stdout(sys.stderr):
             if args.operation == "models":
-                result = [asdict(spec) for spec in list_models()]
+                result = [
+                    asdict(spec)
+                    for spec in list_models(
+                        task=args.task,
+                        learning=args.learning,
+                        operation=args.capability_operation,
+                        device=args.device,
+                    )
+                ]
             elif args.operation == "prepare-groups":
                 result = {
                     "data": str(

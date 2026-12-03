@@ -19,7 +19,7 @@ from wvision.experiments.artifacts import artifact_reference, operation, write_j
 from wvision.experiments.portable import verify_bundle
 from wvision.training.recovery import resolve_resume, stage_resume
 from wvision.training.request import (
-    resolve_checkpoint_file,
+    require_checkpoint_file,
     resolve_training_settings,
     validate_training_request,
 )
@@ -101,27 +101,16 @@ class Vision:
         return instance
 
     def _resolve_checkpoint(self, checkpoint: str | Path | None) -> Path:
-        path = (
-            resolve_checkpoint_file(
-                Path(checkpoint).resolve(strict=True), self._adapter.checkpoint_suffix
-            )
-            if checkpoint
-            else resolve_checkpoint_file(self._checkpoint, self._adapter.checkpoint_suffix)
-            if self._checkpoint is not None
-            else None
-        )
-        if not self._adapter.external_checkpoint and path != self._checkpoint:
-            raise ValueError(
-                "This adapter only supports the selected checkpoint of a completed run"
-            )
-        if path is None:
-            raise ValueError(
-                f"Provide a trusted local {self._adapter.checkpoint_suffix} checkpoint or load a completed run"
-            )
+        selected = Path(checkpoint).resolve(strict=True) if checkpoint else self._checkpoint
+        path = require_checkpoint_file(selected, self._adapter.checkpoint_suffix)
         self._validate_checkpoint_integrity(path)
         return path
 
     def _validate_checkpoint_integrity(self, path: Path) -> None:
+        if not self._adapter.external_checkpoint and path != self._checkpoint:
+            raise ValueError(
+                "This adapter only supports the selected checkpoint of a completed run"
+            )
         if path == self._checkpoint and sha256(path) != self._checkpoint_hash:
             raise ValueError("Run checkpoint content has changed")
         if self._model_config is not None and sha256(self._model_config) != self._model_config_hash:
@@ -178,11 +167,7 @@ class Vision:
                 )
             }
             if inputs.resume_run
-            else self._adapter.initialization(
-                inputs,
-                dataset,
-                settings,
-            )
+            else self._adapter.initialization(inputs, dataset, settings)
         )
         self._adapter.check_dependency()
         resolved = {"model": self.model, "data": str(dataset.manifest), **settings.to_dict()}

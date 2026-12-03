@@ -1,17 +1,17 @@
 """Framework-free preflight shared by direct training and experiment planning."""
 
-from pathlib import Path
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from wvision.adapters.base import DetectionAdapter, DetectionSettings, Initialization
 
 
-def resolve_checkpoint_file(checkpoint: str | Path, suffix: str) -> Path:
-    """Validate an already canonical local checkpoint path."""
-    path = Path(checkpoint)
-    if not path.is_file() or path.suffix != suffix:
-        raise ValueError(f"Provide a trusted local {suffix} checkpoint file")
+def require_checkpoint_file(path: Path | None, suffix: str) -> Path:
+    if path is None or not path.is_file() or path.suffix != suffix:
+        raise ValueError(
+            f"Provide a trusted local {suffix} checkpoint file or load a completed run"
+        )
     return path
 
 
@@ -47,7 +47,7 @@ def validate_training_request(
     if inputs.checkpoint is not None:
         inputs = replace(
             inputs,
-            checkpoint=resolve_checkpoint_file(
+            checkpoint=require_checkpoint_file(
                 inputs.checkpoint.resolve(strict=True), adapter.checkpoint_suffix
             ),
         )

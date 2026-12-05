@@ -1,0 +1,12 @@
+schema_version: 1
+model: transformers/detr
+backbone: dinov2-small
+task: detect
+profile: smoke
+description: One CPU iteration with the selected randomly initialized DETR backbone.
+training:
+  initialization: random
+  freeze_backbone: false
+  max_iters: 1
+  imgsz: 224
+  batch: 1

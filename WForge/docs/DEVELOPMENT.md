@@ -59,6 +59,8 @@ from wvision import list_models
 models = list_models(task="detect", learning="semi_supervised", operation="train", device="cpu")
 ```
 
+Run `wvision models --backbones --family transformers/detr` to see the selectable DETR backbones and each variant's limits. The same records are available from `wvision.list_model_backbones(family="transformers/detr")`. [Backbone selection and smoke profile](../models/README.md#select-a-detr-backbone)
+
 `Vision(model).train(data, **overrides)` resolves adapter defaults, selected model-document settings, then explicit overrides. The CLI uses the same path. The manifest is a separate `data` argument. Unknown fields are errors.
 
 `Vision("models/detection/yolo11n/smoke.yaml")` selects a registered model plus its defaults through the [model-config schema](../models/README.md). On that instance, resolution is adapter defaults → model `training` section → explicit overrides. `backend_options` is replaced as a whole at each layer. The [dataset catalog](../datasets/README.md) supplies independent manifests and preparation steps. Registered-ID selection remains supported; flat settings files and `config=` / `--config` have been removed. See [migration notes](MIGRATION.md).

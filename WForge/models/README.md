@@ -42,6 +42,7 @@ The existing YAML paths and `Vision("ultralytics/yolo11n")` remain unchanged.
 | Soft Teacher / Faster R-CNN | [semi-supervised](detection/faster-rcnn-r50/soft-teacher.yaml), [smoke](detection/faster-rcnn-r50/soft-teacher-smoke.yaml), [PyTorch-style smoke](detection/faster-rcnn-r50/soft-teacher-pytorch-smoke.yaml) | Existing labeled/unlabeled method; optional checked detector/backbone initialization |
 | Faster R-CNN / SimSiam transfer | [transfer smoke](detection/faster-rcnn-r50/transfer-smoke.yaml) | Supply a completed SimSiam run through `pretraining_run` |
 | DINOv3 ConvNeXt Tiny / DETR | [frozen backbone](detection/dinov3-convnext-tiny-detr/frozen-backbone.yaml), [fine-tune](detection/dinov3-convnext-tiny-detr/fine-tune.yaml), [random smoke](detection/dinov3-convnext-tiny-detr/smoke.yaml) | Local backbone initialization or explicit random execution check |
+| Transformers DETR family | [CPU smoke](detection/transformers-detr/smoke.yaml) | Randomly initialized `dinov2-small` or `dinov3-convnext-tiny` through one profile |
 | SimSiam R50 | [pretrain](representation/simsiam-r50/pretrain.yaml), [smoke](representation/simsiam-r50/smoke.yaml) | Existing image-only representation pretraining |
 
 Profiles describe intent:
@@ -73,7 +74,7 @@ training:
     mosaic: 0.0
 ```
 
-`model` must be an exact registered ID and `task` must match its catalog entry. `training` uses that adapter's existing validated settings. Metadata references are recorded, not downloaded or executed. Imports remain independent of optional ML packages. Runtime adapter/version checks remain authoritative; descriptive metadata cannot select code or change the backend.
+An exact-model profile uses an exact registered ID in `model` and a matching `task`. `training` uses that adapter's existing validated settings. Metadata references are recorded, not downloaded or executed. Imports remain independent of optional ML packages. Runtime adapter/version checks remain authoritative; descriptive metadata cannot select code or change the backend.
 
 Resolution order: adapter defaults, model-file `training`, explicit call/CLI overrides. Each field replaces its earlier value. `backend_options` is replaced as a whole mapping. Shared profiles live only in this catalog; flat settings overlays are not accepted.
 
@@ -85,6 +86,35 @@ run = model.train("datasets/my-dataset.yaml", epochs=50, batch=4)
 Construction validates the document and adapter defaults without loading a model. Changes to the source YAML after construction are rejected before training; construct a new `Vision` instance to use edited defaults. Training saves `model-definition.json` with the source path, SHA-256, and parsed document. `run.json` also records it alongside the actual resolved settings. `Vision.from_run` uses the recorded model ID, checkpoint, and resolved settings and does not need the original YAML to remain present.
 
 Datasets, checkpoints, backbone directories, output locations, and backend interpreters are explicit separate inputs. Initialization uses `checkpoint`, `pretraining_run`, `detector_run`, or `backbone_weights`, subject to each adapter's explicit rules; choose at most one. See [weight compatibility](../docs/WEIGHT_COMPATIBILITY.md). They are not embedded in shared model configs. Class counts and names come from the dataset manifest. No arbitrary config inheritance or executable YAML is supported.
+
+## Select a DETR backbone
+
+Use the [isolated Transformers interpreter](../docs/DINOV3.md#independent-backend-environment) for both DETR variants. Discover their exact IDs, capabilities, and initialization requirements without starting a backend.
+
+```text
+wvision models --backbones --family transformers/detr
+```
+
+Python exposes the same records through `wvision.list_model_backbones(family="transformers/detr")`. The `transformers/detr` family defaults to `dinov2-small`. Its family profiles use `model: transformers/detr` with an optional top-level `backbone`. They omit `upstream` because the selected adapter records its own recipe and version. Exact-model profiles fix the architecture and keep their required upstream metadata.
+
+Generate the [tiny example dataset](../datasets/README.md#runnable-examples) from `WForge/` before running either training example.
+
+```powershell
+python examples/make_tiny_dataset.py .wvision/tiny
+```
+
+```python
+from wvision import Vision
+
+model = Vision("models/detection/transformers-detr/smoke.yaml", backbone="dinov3-convnext-tiny")
+run = model.train("datasets/examples/tiny-detection.yaml")
+```
+
+```text
+wvision train --model models/detection/transformers-detr/smoke.yaml --backbone dinov3-convnext-tiny --data datasets/examples/tiny-detection.yaml
+```
+
+An explicit Python or CLI backbone overrides the family-profile choice, then the family default applies if both omit a choice. Training settings retain their usual precedence and must fit the resolved adapter. Reload and continuation use the exact model ID in the run record. Family runs also record the selected family and backbone and retain the original YAML snapshot when supplied. Use exact-model profiles for pretraining, comparisons, and experiment plans.
 
 ## Pretraining and comparisons
 

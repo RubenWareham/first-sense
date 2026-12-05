@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from examples.make_tiny_pose_dataset import create_pose_dataset
-from wvision import Vision
+from wvision import Vision, bundle_run
 from wvision.models.ultralytics.yolo11.operations import load_model
 
 
@@ -115,17 +115,31 @@ def test_mmdetection_recipe_workflow(manifest: Path, tmp_path: Path, variant: st
 
 @pytest.mark.integration
 @pytest.mark.dinov3
-def test_dinov2_backbone_detr_workflow(manifest: Path, tmp_path: Path) -> None:
+def test_dinov2_backbone_detr_workflow(
+    manifest: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     backend = os.environ.get("WVISION_TRANSFORMERS_PYTHON")
     if not backend:
         pytest.skip("Set WVISION_TRANSFORMERS_PYTHON to the pinned Transformers environment")
+    monkeypatch.setenv("WVISION_TEST_OFFLINE", "1")
     output = tmp_path / "runs"
-    model = Vision("models/detection/dinov2-small-detr/smoke.yaml", backend_python=backend)
-    run = model.train(manifest, output=output)
+    model = Vision("transformers/detr", backend_python=backend)
+    run = model.train(manifest, max_iters=1, batch=1, output=output)
     source = json.loads((run.artifact_dir / "model-source.json").read_text(encoding="utf-8"))
     assert source["backbone"] == "Dinov2Backbone"
     assert run.best_checkpoint.is_file()
-    restored = Vision.from_run(run.artifact_dir)
+    state = json.loads((run.artifact_dir / "run.json").read_text(encoding="utf-8"))
+    assert state["model"] == "transformers/dinov2-small-detr"
+    assert state["model_selection"] == {
+        "model": state["model"],
+        "family": "transformers/detr",
+        "backbone": "dinov2-small",
+    }
+    assert state["selection"] == {"metric": "eval_loss", "direction": "minimize"}
+    bundle = bundle_run(run.artifact_dir, tmp_path / "bundle", include_data=True)
+    relocated = bundle.rename(tmp_path / "moved")
+    restored = Vision.from_run(relocated, backend_python=backend)
+    assert restored.model == state["model"]
     for result in (restored.val(output=output), restored.test(output=output)):
         assert result.metrics
         assert all(math.isfinite(value) for value in result.metrics.values())

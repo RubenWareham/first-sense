@@ -7,6 +7,7 @@ from typing import Any
 
 from wvision.adapters.shared.checkpoints import checkpoint_files, file_lock
 from wvision.core.contracts import PretrainResult, RunResult
+from wvision.core.model_config import validate_model_provenance
 from wvision.experiments.artifacts import run_lock
 
 
@@ -34,13 +35,20 @@ def training_state(run: str | Path) -> dict[str, Any]:
 
 
 def resolve_resume(
-    run: str | Path, model: str, fingerprint: str, settings: dict[str, Any]
+    run: str | Path,
+    model: str,
+    fingerprint: str,
+    settings: dict[str, Any],
+    *,
+    include_model_provenance: bool = False,
 ) -> dict[str, Any]:
     directory = Path(run).resolve(strict=True)
     state = training_state(directory)
     with run_lock(directory):
         if state["model"] != model or state["dataset_fingerprint"] != fingerprint:
             raise ValueError("Resume model or dataset identity differs from the source run")
+        if include_model_provenance:
+            validate_model_provenance(state, model)
         previous = state["config"]
         budget = "epochs" if "epochs" in previous else "max_iters"
         if {k: v for k, v in settings.items() if k != budget} != {
@@ -69,7 +77,7 @@ def resolve_resume(
         if settings[budget] <= record["step"]:
             raise ValueError("Resume budget must exceed the checkpoint's completed steps")
         provenance = directory / "model-source.json"
-        return {
+        result = {
             **record,
             "checkpoint": str(checkpoint),
             "source_run": str(directory),
@@ -77,6 +85,10 @@ def resolve_resume(
             if provenance.is_file()
             else None,
         }
+        if include_model_provenance and state.get("model_selection") is not None:
+            result["model_definition"] = state.get("model_definition")
+            result["model_selection"] = state["model_selection"]
+        return result
 
 
 def stage_resume(source: dict[str, Any], directory: Path) -> dict[str, Any]:

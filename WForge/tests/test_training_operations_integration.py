@@ -104,9 +104,11 @@ def executable(name: str) -> str:
     return value
 
 
-def continue_and_check(run: Path, output: Path, **budget: Any) -> Any:
+def continue_and_check(
+    run: Path, output: Path, *, backend: str | None = None, **budget: Any
+) -> Any:
     before = checkpoint_files(run)
-    continued = resume(run, output=output, **budget)
+    continued = resume(run, backend_python=backend, output=output, **budget)
     assert checkpoint_files(run) == before
     record = json.loads((continued.artifact_dir / "recovery.json").read_text())
     assert record["step"] == next(iter(budget.values()))
@@ -238,17 +240,40 @@ def test_openmmlab_resume_and_relocated_detector(
 def test_dinov3_resume_and_relocated_detector(manifest: Path, tmp_path: Path, freeze: bool) -> None:
     backend = executable("WVISION_TRANSFORMERS_PYTHON")
     device = os.environ.get("WVISION_TEST_DEVICE", "cpu")
-    trained = Vision(
-        "models/detection/dinov3-convnext-tiny-detr/smoke.yaml", backend_python=backend
-    ).train(
+    profile = tmp_path / "profile.yaml"
+    profile.write_bytes(Path("models/detection/transformers-detr/smoke.yaml").read_bytes())
+    trained = Vision(profile, backbone="dinov3-convnext-tiny", backend_python=backend).train(
         manifest,
         device=device,
         precision="bf16" if device != "cpu" else "fp32",
         freeze_backbone=freeze,
+        imgsz=64,
+        batch=2,
+        max_iters=2,
         checkpoint_interval=1,
         output=tmp_path,
     )
-    continued = continue_and_check(trained.artifact_dir, tmp_path / "continued", max_iters=3)
+    scalars = json.loads(
+        (trained.artifact_dir / "training-scalars.json").read_text(encoding="utf-8")
+    )
+    validation = [row for row in scalars if "eval_loss" in row]
+    assert [row["step"] for row in validation] == [1, 2]
+    best = min(validation, key=lambda row: row["eval_loss"])
+    trainer_state = json.loads(
+        (trained.last_checkpoint.parent / "trainer_state.json").read_text(encoding="utf-8")
+    )
+    assert trained.metrics["transformers/eval_loss"] == pytest.approx(best["eval_loss"])
+    assert trained.best_checkpoint.parent == Path(trainer_state["best_model_checkpoint"])
+    profile.unlink()
+    bundle = bundle_run(
+        trained.artifact_dir, tmp_path / "bundle", include_data=True, include_training=True
+    ).rename(tmp_path / "moved")
+    continued = continue_and_check(bundle, tmp_path / "continued", backend=backend, max_iters=3)
+    original = json.loads((trained.artifact_dir / "run.json").read_text(encoding="utf-8"))
+    resumed = json.loads((continued.artifact_dir / "run.json").read_text(encoding="utf-8"))
+    assert resumed["model"] == "transformers/dinov3-convnext-tiny-detr"
+    assert resumed["model_selection"] == original["model_selection"]
+    assert resumed["model_definition"] == original["model_definition"]
     relocate_and_predict(
         continued.artifact_dir,
         manifest.parent / "images/test-0.png",

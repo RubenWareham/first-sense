@@ -6,11 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from wvision import Vision, bundle_run, resume, run_experiments
-from wvision.adapters.base import DetectionContext
+from wvision.adapters.base import DetectionContext, TrainingOutput
 from wvision.adapters.shared.checkpoints import checkpoint_files, file_lock, record_checkpoint
 from wvision.adapters.shared.devices import distributed_visibility, validate_devices, worker_context
+from wvision.core import registry
 from wvision.experiments import comparison
 from wvision.experiments.artifacts import run_lock, write_json
 from wvision.experiments.comparison import _jobs, _report
@@ -146,6 +148,91 @@ def test_bundle_survives_relocation_and_retains_dataset_identity(
     model._checkpoint.write_bytes(b"changed")
     with pytest.raises(ValueError, match="Bundle content has changed"):
         Vision.from_run(moved)
+
+
+def test_family_bundle_keeps_exact_selection_after_profile_removal_and_default_change(
+    manifest: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = Path(__file__).resolve().parents[1] / "models/detection/transformers-detr/smoke.yaml"
+    document = yaml.safe_load(source.read_text(encoding="utf-8"))
+    del document["backbone"]
+    profile = tmp_path / "family.yaml"
+    profile.write_text(yaml.safe_dump(document), encoding="utf-8")
+    monkeypatch.setitem(registry._BACKBONE_DEFAULTS, "transformers/detr", "dinov3-convnext-tiny")
+    model = Vision(profile, backend_python=sys.executable)
+    assert model.model == "transformers/dinov3-convnext-tiny-detr"
+
+    def fake_train(
+        self: Any, dataset: Any, settings: Any, initialization: Any, directory: Path
+    ) -> TrainingOutput:
+        best = directory / "best.safetensors"
+        last = directory / "last.safetensors"
+        best.write_bytes(b"selected checkpoint fixture")
+        last.write_bytes(b"last checkpoint fixture")
+        record_checkpoint(directory, last, settings.max_iters)
+        return TrainingOutput(best, last, {"fixture/loss": 1.0})
+
+    monkeypatch.setattr(type(model._adapter), "train", fake_train)
+    completed = model.train(manifest, output=tmp_path / "runs")
+    run_state = json.loads((completed.artifact_dir / "run.json").read_text(encoding="utf-8"))
+    training_state = json.loads(
+        (completed.artifact_dir / "training.json").read_text(encoding="utf-8")
+    )
+    expected = {
+        "model": "transformers/dinov3-convnext-tiny-detr",
+        "family": "transformers/detr",
+        "backbone": "dinov3-convnext-tiny",
+    }
+    assert run_state["model_selection"] == training_state["model_selection"] == expected
+    assert training_state["model_definition"] == run_state["model_definition"]
+    exact = Vision(model.model, backend_python=sys.executable).train(
+        manifest, output=tmp_path / "runs", **document["training"]
+    )
+    exact_state = json.loads((exact.artifact_dir / "run.json").read_text(encoding="utf-8"))
+    assert exact_state["config"] == run_state["config"]
+    assert "model_selection" not in exact_state
+
+    moved = bundle_run(completed.artifact_dir, tmp_path / "bundle", include_training=True)
+    relocated = moved.rename(tmp_path / "relocated")
+    profile.unlink()
+    monkeypatch.setitem(registry._BACKBONE_DEFAULTS, "transformers/detr", "dinov2-small")
+    loaded = Vision.from_run(relocated, backend_python=sys.executable)
+    assert loaded.model == "transformers/dinov3-convnext-tiny-detr"
+    assert loaded._checkpoint is not None
+    assert loaded._checkpoint.read_bytes() == b"selected checkpoint fixture"
+    continued = resume(
+        relocated,
+        backend_python=sys.executable,
+        data=manifest,
+        max_iters=2,
+        output=tmp_path / "runs",
+    )
+    state = json.loads((continued.artifact_dir / "run.json").read_text(encoding="utf-8"))
+    assert state["model"] == run_state["model"]
+    assert state["model_selection"] == expected
+    assert state["model_definition"] == run_state["model_definition"]
+
+    wrong_selection = {**expected, "backbone": "dinov2-small"}
+    write_json(
+        completed.artifact_dir / "training.json",
+        {**training_state, "model_selection": wrong_selection},
+    )
+    with pytest.raises(ValueError, match="Saved model selection does not match"):
+        resume(completed.artifact_dir, max_iters=2, output=tmp_path / "runs")
+    write_json(
+        completed.artifact_dir / "run.json", {**run_state, "model_selection": wrong_selection}
+    )
+    with pytest.raises(ValueError, match="Saved model selection does not match"):
+        Vision.from_run(completed.artifact_dir, backend_python=sys.executable)
+    write_json(
+        completed.artifact_dir / "training.json",
+        {**training_state, "model_definition": {"path": "x"}},
+    )
+    with pytest.raises(ValueError, match="Invalid saved model profile snapshot"):
+        resume(completed.artifact_dir, max_iters=2, output=tmp_path / "runs")
+    write_json(completed.artifact_dir / "run.json", {**run_state, "model": "transformers/detr"})
+    with pytest.raises(ValueError, match="Unknown model 'transformers/detr'"):
+        Vision.from_run(completed.artifact_dir, backend_python=sys.executable)
 
 
 def test_inference_bundle_works_without_source_dataset(recoverable: Path, tmp_path: Path) -> None:

@@ -1,5 +1,6 @@
 """Reviewed built-in catalog. No optional ML imports or automatic plugin discovery."""
 
+from dataclasses import asdict
 from importlib import import_module
 from pathlib import Path
 from typing import cast
@@ -207,6 +208,20 @@ _MODELS: tuple[tuple[ModelSpec, str | None], ...] = (
     ),
 )
 
+# Architecture choices are aliases for exact, independently reviewed registrations.
+# Keep this metadata alongside the registry so discovery and selection cannot drift.
+_BACKBONE_FAMILIES: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
+    ("transformers/detr", "dinov2-small", "transformers/dinov2-small-detr", ("random",)),
+    (
+        "transformers/detr",
+        "dinov3-convnext-tiny",
+        "transformers/dinov3-convnext-tiny-detr",
+        ("random", "local_backbone"),
+    ),
+)
+_BACKBONE_DEFAULTS = {"transformers/detr": "dinov2-small"}
+_FIXED_BACKBONES = {"mmdetection/faster-rcnn-r50": "resnet-50"}
+
 
 def list_models(
     *,
@@ -241,6 +256,79 @@ def get_model(model_id: str) -> ModelSpec:
         f"Unknown model {model_id!r}; registered models: "
         + ", ".join(spec.model_id for spec in list_models())
     )
+
+
+def resolve_model_selection(
+    model_id: str, *, backbone: str | None = None
+) -> tuple[str, str | None]:
+    """Resolve a family and optional backbone to its registered exact model ID."""
+    if not isinstance(model_id, str):
+        raise TypeError("model_id must be a string")
+    if backbone is not None and not isinstance(backbone, str):
+        raise TypeError("backbone must be a string or None")
+    if model_id in _BACKBONE_DEFAULTS:
+        selected = _BACKBONE_DEFAULTS[model_id] if backbone is None else backbone
+        for family, name, exact_id, _ in _BACKBONE_FAMILIES:
+            if family == model_id and name == selected:
+                get_model(exact_id)
+                return exact_id, name
+        choices = ", ".join(name for family, name, _, _ in _BACKBONE_FAMILIES if family == model_id)
+        raise ValueError(f"Unknown backbone {selected!r} for {model_id}; choose from: {choices}")
+    # Preserve exact-ID lookup diagnostics and reject even a matching alias.
+    get_model(model_id)
+    if backbone is not None:
+        available_family = next(
+            (family for family, _, exact_id, _ in _BACKBONE_FAMILIES if exact_id == model_id),
+            None,
+        )
+        guidance = (
+            f"use model family {available_family!r} to select a backbone"
+            if available_family is not None
+            else "omit the backbone selector"
+        )
+        raise ValueError(f"Model {model_id!r} fixes its architecture; {guidance}")
+    return model_id, None
+
+
+def list_model_backbones(
+    *,
+    family: str | None = None,
+    task: str | None = None,
+    learning: str | None = None,
+    operation: str | None = None,
+    device: str | None = None,
+) -> tuple[dict[str, object], ...]:
+    """List verified family choices, optionally filtered by their exact capabilities."""
+    if family is not None and not isinstance(family, str):
+        raise TypeError("family must be a string or None")
+    if family is not None and family not in _BACKBONE_DEFAULTS:
+        raise ValueError(
+            f"Unknown model family {family!r}; choose from: {', '.join(_BACKBONE_DEFAULTS)}"
+        )
+    rows: list[dict[str, object]] = []
+    choices = {
+        exact_id: (family_id, backbone, initialization_modes)
+        for family_id, backbone, exact_id, initialization_modes in _BACKBONE_FAMILIES
+    }
+    for spec in list_models(task=task, learning=learning, operation=operation, device=device):
+        family_id, backbone, initialization_modes = choices.get(
+            spec.model_id, (None, _FIXED_BACKBONES.get(spec.model_id), ())
+        )
+        if family is not None and family_id != family:
+            continue
+        rows.append(
+            {
+                "family": family_id,
+                "backbone": backbone,
+                "model_id": spec.model_id,
+                "default": family_id is not None and backbone == _BACKBONE_DEFAULTS.get(family_id),
+                "selectable": family_id is not None,
+                "capabilities": [asdict(capability) for capability in spec.capabilities],
+                "initializations": [asdict(rule) for rule in spec.initializations],
+                "initialization_modes": initialization_modes,
+            }
+        )
+    return tuple(rows)
 
 
 def vision_adapter(model_id: str, python: str | Path | None) -> DetectionAdapter:

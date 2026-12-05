@@ -3,6 +3,9 @@
 [Supervised object detectors](../DETECTORS.md#verification) records the CPU
 workflow checks for the additional YOLO, RT-DETR, DINO, EfficientDet, and ViTDet variants.
 
+[Transformers DETR backbone selection](../DETECTORS.md#detr-backbone-selection)
+records family selection with both registered DETR backbones and optimizer recovery with DINOv3.
+
 [YOLO11 and RTMPose sizes and RTMDet detection](../MILESTONES.md#m4b--yolo11-and-rtmpose-sizes-and-rtmdet-detection)
 records checks for the expanded model families.
 

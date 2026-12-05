@@ -19,7 +19,7 @@ from wvision.core.contracts import (
     RunResult,
     TransferComparisonResult,
 )
-from wvision.core.registry import list_models
+from wvision.core.registry import list_model_backbones, list_models
 from wvision.datasets.budgets import prepare_label_budget
 from wvision.datasets.groups import prepare_group_split
 from wvision.evaluation.learning import compare_learning
@@ -39,10 +39,17 @@ def parser() -> argparse.ArgumentParser:
     models.add_argument("--learning", help="Filter by learning mode")
     models.add_argument("--operation", dest="capability_operation", help="Filter by operation")
     models.add_argument("--device", help="Filter by device family (cpu, cuda, or cuda:<index>)")
+    models.add_argument(
+        "--backbones", action="store_true", help="List verified family backbone choices"
+    )
+    models.add_argument("--family", help="Show choices for one model family")
     train = commands.add_parser("train", help="Train a registered vision model")
     train.add_argument(
-        "--model", default="ultralytics/yolo11n", help="Registered ID or model YAML path"
+        "--model",
+        default="ultralytics/yolo11n",
+        help="Registered ID, family ID, or model YAML path",
     )
+    train.add_argument("--backbone", help="Select a verified backbone for a model family")
     train.add_argument("--data", required=True, type=Path)
     train.add_argument("--checkpoint", type=Path)
     train.add_argument("--resume-run", type=Path)
@@ -177,15 +184,28 @@ def main(argv: list[str] | None = None) -> int:
         # Keep stdout machine-readable, even when upstream emits progress messages.
         with redirect_stdout(sys.stderr):
             if args.operation == "models":
-                result = [
-                    asdict(spec)
-                    for spec in list_models(
-                        task=args.task,
-                        learning=args.learning,
-                        operation=args.capability_operation,
-                        device=args.device,
+                if args.backbones:
+                    result = list(
+                        list_model_backbones(
+                            family=args.family,
+                            task=args.task,
+                            learning=args.learning,
+                            operation=args.capability_operation,
+                            device=args.device,
+                        )
                     )
-                ]
+                else:
+                    if args.family is not None:
+                        raise ValueError("--family requires --backbones")
+                    result = [
+                        asdict(spec)
+                        for spec in list_models(
+                            task=args.task,
+                            learning=args.learning,
+                            operation=args.capability_operation,
+                            device=args.device,
+                        )
+                    ]
             elif args.operation == "prepare-groups":
                 result = {
                     "data": str(
@@ -319,7 +339,9 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     if getattr(args, key) is not None
                 }
-                result = Vision(args.model, backend_python=args.backend_python).train(
+                result = Vision(
+                    args.model, backend_python=args.backend_python, backbone=args.backbone
+                ).train(
                     args.data,
                     checkpoint=args.checkpoint,
                     resume_run=args.resume_run,

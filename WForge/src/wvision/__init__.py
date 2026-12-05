@@ -1,7 +1,7 @@
 """Simple workflows around existing vision models; no ML imports at package import."""
 
 from wvision.api import Vision
-from wvision.core.registry import list_models
+from wvision.core.registry import list_model_backbones, list_models
 from wvision.datasets.budgets import prepare_label_budget
 from wvision.datasets.groups import prepare_group_split
 from wvision.evaluation.learning import compare_learning
@@ -19,6 +19,7 @@ __all__ = [
     "pretrain",
     "compare_pretraining",
     "list_models",
+    "list_model_backbones",
     "resume",
     "run_experiments",
     "bundle_run",

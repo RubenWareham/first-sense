@@ -9,9 +9,10 @@ from typing import Any
 
 import pytest
 
-from wvision import Vision, list_models
+from wvision import Vision, cli, list_model_backbones, list_models
 from wvision.adapters.base import Capability, ModelSpec
 from wvision.core import registry
+from wvision.core.registry import resolve_model_selection
 from wvision.models.transformers.dinov3_convnext_tiny_detr.adapter import DinoDETRAdapter
 from wvision.models.transformers.dinov3_convnext_tiny_detr.config import (
     DinoDETRConfig,
@@ -22,9 +23,10 @@ from wvision.models.ultralytics.yolo11 import operations as ultralytics
 
 def test_catalog_and_cli_are_framework_free() -> None:
     code = (
-        "import sys; from wvision import Vision, list_models; "
+        "import sys; from wvision import Vision, list_model_backbones, list_models; "
         "modules = set(sys.modules); "
         "assert list_models(task='representation', operation='pretrain'); "
+        "assert list_model_backbones(family='transformers/detr'); "
         "assert not any(name.startswith('wvision.models.') for name in sys.modules.keys() "
         "- modules); "
         "Vision('ultralytics/yolo11n'); Vision('ultralytics/yolo11n-pose'); "
@@ -113,6 +115,104 @@ def test_export_discovery_matches_registered_formats_and_devices() -> None:
     soft_teacher.require("semi_supervised", "export", "cpu")
     assert list_models(operation="export", learning="semi_supervised") == (soft_teacher,)
     assert list_models(operation="export", device="cuda:0") == ()
+
+
+def test_detr_family_selection_and_backbone_discovery() -> None:
+    assert resolve_model_selection("transformers/detr") == (
+        "transformers/dinov2-small-detr",
+        "dinov2-small",
+    )
+    assert resolve_model_selection("transformers/detr", backbone="dinov3-convnext-tiny") == (
+        "transformers/dinov3-convnext-tiny-detr",
+        "dinov3-convnext-tiny",
+    )
+    assert resolve_model_selection("transformers/dinov2-small-detr") == (
+        "transformers/dinov2-small-detr",
+        None,
+    )
+    with pytest.raises(ValueError, match="fixes its architecture.*transformers/detr"):
+        resolve_model_selection("transformers/dinov2-small-detr", backbone="dinov2-small")
+    with pytest.raises(ValueError, match="fixes its architecture; omit the backbone selector"):
+        resolve_model_selection("mmdetection/faster-rcnn-r50", backbone="resnet-50")
+    for backbone in ("", "unknown"):
+        with pytest.raises(ValueError, match="choose from: dinov2-small, dinov3-convnext-tiny"):
+            resolve_model_selection("transformers/detr", backbone=backbone)
+    with pytest.raises(TypeError, match="backbone must be"):
+        resolve_model_selection("transformers/detr", backbone=1)  # type: ignore[arg-type]
+    choices = list_model_backbones(family="transformers/detr", operation="train", device="cpu")
+    assert tuple(choice["model_id"] for choice in choices) == (
+        "transformers/dinov2-small-detr",
+        "transformers/dinov3-convnext-tiny-detr",
+    )
+    assert choices[0]["default"] is True and choices[1]["default"] is False
+    assert choices[0]["selectable"] is True and choices[1]["selectable"] is True
+    assert choices[0]["initialization_modes"] == ("random",)
+    assert choices[1]["initialization_modes"] == ("random", "local_backbone")
+    assert list_model_backbones(family="transformers/detr", device="cuda:0") == choices[1:]
+    with pytest.raises(ValueError, match="Unknown model family.*transformers/detr"):
+        list_model_backbones(family="unknown/detr")
+    overview = list_model_backbones()
+    fixed = next(row for row in overview if row["model_id"] == "mmdetection/faster-rcnn-r50")
+    assert fixed["selectable"] is False
+    assert fixed["family"] is None and fixed["backbone"] == "resnet-50"
+    with pytest.raises(ValueError, match="Unknown model family"):
+        list_model_backbones(family="mmdetection/faster-rcnn-r50")
+    assert tuple(row["model_id"] for row in overview) == tuple(
+        spec.model_id for spec in list_models()
+    )
+
+
+def test_backbone_discovery_cli_is_opt_in_and_filtered() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "wvision",
+            "models",
+            "--backbones",
+            "--family",
+            "transformers/detr",
+            "--operation",
+            "train",
+            "--device",
+            "cpu",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    payload = json.loads(result.stdout)
+    assert [row["model_id"] for row in payload] == [
+        "transformers/dinov2-small-detr",
+        "transformers/dinov3-convnext-tiny-detr",
+    ]
+    records = list_model_backbones(family="transformers/detr", operation="train", device="cpu")
+    assert payload == json.loads(json.dumps(records))
+
+
+@pytest.mark.parametrize("backbone", [None, "dinov3-convnext-tiny"])
+def test_train_cli_passes_optional_backbone(
+    backbone: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    received: list[str | None] = []
+
+    class StubVision:
+        def __init__(
+            self, model: str, *, backend_python: Path | None, backbone: str | None
+        ) -> None:
+            assert model == "transformers/detr"
+            assert backend_python is None
+            received.append(backbone)
+
+        def train(self, data: Path, **kwargs: Any) -> dict[str, str]:
+            return {"data": str(data)}
+
+    monkeypatch.setattr(cli, "Vision", StubVision)
+    argv = ["train", "--model", "transformers/detr", "--data", "dataset.yaml"]
+    if backbone is not None:
+        argv.extend(("--backbone", backbone))
+    assert cli.main(argv) == 0
+    assert received == [backbone]
 
 
 def test_joint_capability_gate() -> None:

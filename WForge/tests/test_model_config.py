@@ -13,7 +13,7 @@ from examples.make_tiny_dataset import create_dataset
 from wvision import Vision, compare_learning, compare_pretraining, prepare_label_budget, pretrain
 from wvision.cli import parser
 from wvision.core.config import load_yaml
-from wvision.core.model_config import ModelConfig, comparison_model
+from wvision.core.model_config import ModelConfig, comparison_model, model_reference
 from wvision.core.registry import get_model, vision_adapter
 from wvision.datasets.budgets import load_budget_metadata
 from wvision.datasets.detection import load_dataset
@@ -125,6 +125,89 @@ def test_constructor_settings_overrides_and_self_contained_run(
     assert plan["experiments"][1]["grid"]["backend_options"] == [{"mixup": 0.3}]
     source.unlink()
     assert Vision.from_run(trained.artifact_dir).val(output=tmp_path / "runs").split == "val"
+
+
+def test_family_profile_and_constructor_backbone_resolution() -> None:
+    source = ROOT / "models/detection/transformers-detr/smoke.yaml"
+    assert Vision(source, backend_python=sys.executable).model == "transformers/dinov2-small-detr"
+    override = Vision(source, backbone="dinov3-convnext-tiny", backend_python=sys.executable)
+    assert override.model == "transformers/dinov3-convnext-tiny-detr"
+    with pytest.raises(ValueError, match="requires an exact model profile"):
+        model_reference(source)
+
+
+def test_family_python_override_with_unset_profile_backbone(tmp_path: Path) -> None:
+    document = load_yaml(ROOT / "models/detection/transformers-detr/smoke.yaml")
+    del document["backbone"]
+    source = tmp_path / "family.yaml"
+    source.write_text(yaml.safe_dump(document), encoding="utf-8")
+    assert Vision(source, backend_python=sys.executable).model == "transformers/dinov2-small-detr"
+    chosen = Vision(source, backbone="dinov3-convnext-tiny", backend_python=sys.executable)
+    assert chosen.model == "transformers/dinov3-convnext-tiny-detr"
+
+
+def test_backbone_override_rejected_for_exact_profile(tmp_path: Path) -> None:
+    source = model_document(tmp_path)
+    with pytest.raises(ValueError, match="fixes its architecture"):
+        Vision(source, backbone="dinov2-small")
+
+
+def test_family_initialization_rejected_before_dataset_staging(tmp_path: Path) -> None:
+    source = ROOT / "models/detection/transformers-detr/smoke.yaml"
+    model = Vision(source, backend_python=sys.executable)
+    with pytest.raises(ValueError, match="random initialization"):
+        model.train(tmp_path / "not-a-dataset", backbone_weights=tmp_path / "weights.safetensors")
+    with pytest.raises(ValueError, match="Select backbone in Vision"):
+        model.train(tmp_path / "not-a-dataset", backbone="dinov2-small")
+
+
+@pytest.mark.parametrize(
+    "backbone, overrides, message",
+    [
+        ("dinov2-small", {"freeze_backbone": True}, "single-device random initialization"),
+        ("dinov2-small", {"device": "cuda:0"}, "is not integrated"),
+        ("dinov2-small", {"imgsz": 64}, "divisible by its patch size"),
+        ("dinov2-small", {"resume_run": "unused"}, "without optimizer resume"),
+        ("dinov3-convnext-tiny", {}, "Provide backbone_weights"),
+        (
+            "dinov3-convnext-tiny",
+            {"initialization": "random", "backbone_weights": "unused"},
+            "random initialization cannot also receive backbone_weights",
+        ),
+    ],
+)
+def test_family_train_preflight_enforces_variant_limits(
+    tmp_path: Path, backbone: str, overrides: dict[str, Any], message: str
+) -> None:
+    model = Vision("transformers/detr", backbone=backbone, backend_python=sys.executable)
+    with pytest.raises(ValueError, match=message):
+        model.train(tmp_path / "not-a-dataset", **overrides)
+
+
+def test_family_profile_validates_weights_after_selecting_variant(tmp_path: Path) -> None:
+    document = load_yaml(ROOT / "models/detection/transformers-detr/smoke.yaml")
+    document["backbone"] = "dinov3-convnext-tiny"
+    document["training"]["initialization"] = "local_backbone"
+    source = tmp_path / "family.yaml"
+    source.write_text(yaml.safe_dump(document), encoding="utf-8")
+    assert (
+        Vision(source, backend_python=sys.executable).model
+        == "transformers/dinov3-convnext-tiny-detr"
+    )
+    with pytest.raises(ValueError, match="single-device random initialization"):
+        Vision(source, backbone="dinov2-small", backend_python=sys.executable)
+
+
+@pytest.mark.parametrize("value", [None, "", "bad-backbone", 3])
+def test_family_yaml_rejects_malformed_backbone_even_with_override(
+    tmp_path: Path, value: Any
+) -> None:
+    document = load_yaml(ROOT / "models/detection/transformers-detr/smoke.yaml")
+    document["backbone"] = value
+    source = tmp_path / "family.yaml"
+    source.write_text(yaml.safe_dump(document), encoding="utf-8")
+    with pytest.raises(ValueError, match="backbone"):
+        Vision(source, backbone="dinov3-convnext-tiny", backend_python=sys.executable)
 
 
 @pytest.mark.parametrize(

@@ -109,3 +109,29 @@ With the selected environment configured, run the matching cases from
 $env:WVISION_TEST_OFFLINE = '1'
 python -m pytest -q -m integration tests/test_detection_variants.py -k 'extended_ultralytics or dino-r50 or dinov2 or efficientdet or vitdet or yolo_nas'
 ```
+
+### DETR backbone selection
+
+On 2026-12-03, four real integration cases passed on Windows CPU with
+Python 3.12.3, Transformers 5.22.2, PyTorch 2.8.0+cu128, TorchVision
+0.23.0+cu128, Accelerate 1.10.1 and safetensors 0.8.0. All cases used FP32
+and the owned [tiny detection fixture](../examples/make_tiny_dataset.py).
+DINOv2 used one step at 224 px with batch 1. The DINOv3 CLI override and
+both recovery cases used two steps at 64 px with batch 2. Recovery resumed
+to three total steps, with resolved backbone and profile provenance retained
+after bundle relocation and profile deletion. The DINOv3 recovery case with
+a trainable backbone also exercised ONNX export.
+
+With `WVISION_TRANSFORMERS_PYTHON` pointing to the compatible isolated
+interpreter, run from `WForge/`.
+
+```powershell
+$env:WVISION_TEST_OFFLINE = '1'
+$env:WVISION_TEST_DEVICE = 'cpu'
+python -m pytest -q -m integration tests/test_detection_variants.py::test_dinov2_backbone_detr_workflow tests/test_dinov3_integration.py::test_real_dinov3_train_evaluate_predict_and_reload tests/test_training_operations_integration.py::test_dinov3_resume_and_relocated_detector
+```
+
+Local verification artifacts are under `.wvision/dv2-7ca86` and
+`.wvision/dv3-1b87b`. These runs verify selector behavior and checkpoint
+operations on CPU. Official DINOv3 weights, CUDA and distributed execution
+were outside this verification run. [Family usage and profile](../models/README.md#select-a-detr-backbone)

@@ -11,8 +11,12 @@ from PIL import Image
 from wvision.adapters.base import DetectionContext
 from wvision.adapters.shared.devices import canonical_device
 from wvision.core.contracts import EvaluationResult, ExportResult, PredictionResult, RunResult
-from wvision.core.model_config import model_reference, training_values
-from wvision.core.registry import vision_adapter
+from wvision.core.model_config import (
+    resolve_model_reference,
+    training_values,
+    validate_model_provenance,
+)
+from wvision.core.registry import get_model, vision_adapter
 from wvision.datasets.detection import load_dataset, sha256
 from wvision.datasets.pose import PoseSkeleton, read_person_boxes, restore_skeleton
 from wvision.experiments.artifacts import artifact_reference, operation, write_json
@@ -32,9 +36,12 @@ class Vision:
         self,
         model: str | Path = "ultralytics/yolo11n",
         *,
+        backbone: str | None = None,
         backend_python: str | Path | None = None,
     ) -> None:
-        model_id, self._definition = model_reference(model)
+        model_id, self._definition, self._model_selection = resolve_model_reference(
+            model, backbone=backbone
+        )
         self._adapter = vision_adapter(model_id, backend_python)
         self.model = model_id
         self._backend_python = self._adapter.python
@@ -72,7 +79,9 @@ class Vision:
             )
         if state.get("schema_version") != 1 or status["status"] != "completed":
             raise ValueError("Expected a completed WVision training run with schema_version=1")
-        instance = cls(state["model"], backend_python=backend_python or state.get("backend_python"))
+        spec = get_model(state["model"])
+        validate_model_provenance(state, spec.model_id)
+        instance = cls(spec.model_id, backend_python=backend_python or state.get("backend_python"))
         instance._learning = state["config"]["learning"]
         if state.get("model_config"):
             instance._model_config = artifact_reference(directory, state["model_config"])
@@ -144,6 +153,8 @@ class Vision:
         output: str | Path = "runs",
         **overrides: Any,
     ) -> RunResult:
+        if "backbone" in overrides:
+            raise ValueError("Select backbone in Vision(..., backbone=...) before training")
         if self._definition is not None:
             self._definition.assert_unchanged()
         settings, inputs = validate_training_request(
@@ -163,14 +174,34 @@ class Vision:
         initialization = (
             {
                 "resume": resolve_resume(
-                    inputs.resume_run, self.model, dataset.fingerprint, settings.to_dict()
+                    inputs.resume_run,
+                    self.model,
+                    dataset.fingerprint,
+                    settings.to_dict(),
+                    include_model_provenance=True,
                 )
             }
             if inputs.resume_run
             else self._adapter.initialization(inputs, dataset, settings)
         )
+        model_selection = self._model_selection
+        definition_snapshot = self._definition.snapshot() if self._definition else None
+        if inputs.resume_run:
+            source_resume = initialization["resume"]
+            source_selection = source_resume.pop("model_selection", None)
+            source_definition = source_resume.pop("model_definition", None)
+            if source_selection is not None or model_selection is not None:
+                model_selection = source_selection
+                definition_snapshot = source_definition
+        family_metadata = (
+            {"model_selection": model_selection, "model_definition": definition_snapshot}
+            if model_selection is not None
+            else {}
+        )
         self._adapter.check_dependency()
         resolved = {"model": self.model, "data": str(dataset.manifest), **settings.to_dict()}
+        if model_selection is not None:
+            resolved["model_selection"] = model_selection
         resolved["initialization_sources"] = initialization
         selection = workflow.selection
         resolved["selection"] = selection
@@ -185,13 +216,14 @@ class Vision:
                     "dataset_fingerprint": dataset.fingerprint,
                     "config": settings.to_dict(),
                     "backend_python": resolved["backend_python"],
+                    **family_metadata,
                 },
             )
             if inputs.resume_run:
                 initialization = {"resume": stage_resume(initialization["resume"], directory)}
             write_json(directory / "dataset.json", dataset.snapshot())
-            if self._definition is not None:
-                write_json(directory / "model-definition.json", self._definition.snapshot())
+            if definition_snapshot is not None:
+                write_json(directory / "model-definition.json", definition_snapshot)
             result = self._adapter.train(dataset, settings, initialization, directory)
             if not all(p.resolve().is_relative_to(directory) for p in (result.best, result.last)):
                 raise ValueError("Backend returned checkpoints outside its owned run directory")
@@ -210,7 +242,8 @@ class Vision:
                 "last_checkpoint_sha256": sha256(result.last),
                 "selection": selection,
                 "initialization": initialization,
-                "model_definition": self._definition.snapshot() if self._definition else None,
+                "model_definition": definition_snapshot,
+                **({"model_selection": model_selection} if model_selection is not None else {}),
                 "backend_python": str(self._backend_python) if self._backend_python else None,
                 "model_config": str(self._model_config) if self._model_config else None,
                 "model_config_sha256": sha256(self._model_config) if self._model_config else None,

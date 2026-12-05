@@ -54,7 +54,15 @@ def test_real_dinov3_train_evaluate_predict_and_reload(
         [
             "train",
             "--model",
-            "models/detection/dinov3-convnext-tiny-detr/smoke.yaml",
+            "models/detection/transformers-detr/smoke.yaml",
+            "--backbone",
+            "dinov3-convnext-tiny",
+            "--imgsz",
+            "64",
+            "--batch",
+            "2",
+            "--max-iters",
+            "2",
             "--data",
             str(manifest),
             "--backend-python",
@@ -66,6 +74,13 @@ def test_real_dinov3_train_evaluate_predict_and_reload(
     directory = Path(str(result["artifact_dir"]))
     state = json.loads((directory / "run.json").read_text())
     assert state["model_definition"]["document"]["profile"] == "smoke"
+    assert state["model_definition"]["document"]["backbone"] == "dinov2-small"
+    assert state["model"] == MODEL
+    assert state["model_selection"] == {
+        "model": MODEL,
+        "family": "transformers/detr",
+        "backbone": "dinov3-convnext-tiny",
+    }
     assert state["selection"] == {"metric": "eval_loss", "direction": "minimize"}
     assert state["best_checkpoint"] == state["last_checkpoint"]
     assert Path(state["best_checkpoint"]).stat().st_size > 100_000_000
